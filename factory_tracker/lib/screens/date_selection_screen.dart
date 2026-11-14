@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/employee.dart';
-import 'quantity_entry_screen.dart';
+import '../services/submission_service.dart';
+import 'excused_hours_screen.dart';
 
 class DateSelectionScreen extends StatefulWidget {
   final Employee employee;
@@ -13,6 +14,7 @@ class DateSelectionScreen extends StatefulWidget {
 
 class _DateSelectionScreenState extends State<DateSelectionScreen> {
   DateTime _selectedDate = DateTime.now();
+  bool _checking = false;
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -30,6 +32,46 @@ class _DateSelectionScreenState extends State<DateSelectionScreen> {
     return '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/'
         '${date.year}';
+  }
+
+  Future<void> _continue() async {
+    setState(() => _checking = true);
+    final alreadyThere = await SubmissionService()
+        .existsFor(widget.employee.id, _selectedDate);
+    if (!mounted) return;
+    setState(() => _checking = false);
+
+    if (alreadyThere) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Deja înregistrat'),
+          content: Text(
+              '${widget.employee.name} are deja o înregistrare pentru '
+              '${_formatDate(_selectedDate)}.\n\n'
+              'Ca să o schimbi, șterge-o mai întâi pe cea existentă: din '
+              'panoul de administrare dacă a fost trimisă, sau din „Vezi” de '
+              'pe ecranul principal dacă încă așteaptă pe acest dispozitiv.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExcusedHoursScreen(
+          employee: widget.employee,
+          date: _selectedDate,
+        ),
+      ),
+    );
   }
 
   @override
@@ -54,7 +96,7 @@ class _DateSelectionScreenState extends State<DateSelectionScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Text(
-                'Select work date',
+                'Alege data lucrată',
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 32),
@@ -87,17 +129,7 @@ class _DateSelectionScreenState extends State<DateSelectionScreen> {
                 width: double.infinity,
                 height: 56,
                 child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => QuantityEntryScreen(
-                          employee: widget.employee,
-                          date: _selectedDate,
-                        ),
-                      ),
-                    );
-                  },
+                  onPressed: _checking ? null : _continue,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.blue,
                     foregroundColor: Colors.white,
@@ -105,8 +137,14 @@ class _DateSelectionScreenState extends State<DateSelectionScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  child: const Text('Continue',
-                      style: TextStyle(fontSize: 18)),
+                  child: _checking
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        )
+                      : const Text('Continuă',
+                          style: TextStyle(fontSize: 18)),
                 ),
               ),
             ],

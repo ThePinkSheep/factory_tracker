@@ -1,30 +1,125 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:factory_tracker/main.dart';
+import 'package:factory_tracker/models/employee.dart';
+import 'package:factory_tracker/models/items.dart';
+import 'package:factory_tracker/ro.dart';
+import 'package:factory_tracker/screens/date_selection_screen.dart';
+import 'package:factory_tracker/screens/excused_hours_screen.dart';
+import 'package:factory_tracker/screens/quantity_entry_screen.dart';
+import 'package:factory_tracker/services/local_db.dart';
+import 'package:factory_tracker/services/submission_service.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  Future<TextEditingController> pumpRow(WidgetTester tester) async {
+    final controller = TextEditingController();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ItemRow(
+          item: Item(id: 'a', name: 'Clape', rate: 1.25, averagePerDay: 333),
+          controller: controller,
+          onHide: () {},
+        ),
+      ),
+    ));
+    return controller;
+  }
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets('a quantity field starts empty, so typing 5 gives 5, not 50',
+      (tester) async {
+    final controller = await pumpRow(tester);
+    expect(controller.text, isEmpty);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    // What the keyboard does: insert "5" wherever the cursor is.
+    await tester.showKeyboard(find.byType(TextField));
+    tester.testTextInput.enterText('5');
     await tester.pump();
+    expect(controller.text, '5');
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('a quantity field keeps digits only', (tester) async {
+    final controller = await pumpRow(tester);
+
+    await tester.enterText(find.byType(TextField), '12,5');
+    expect(controller.text, '125');
+
+    await tester.enterText(find.byType(TextField), '-3.');
+    expect(controller.text, '3');
+
+    await tester.enterText(find.byType(TextField), '12345678');
+    expect(controller.text.length, lessThanOrEqualTo(6));
+  });
+
+  Widget romanianApp(Widget home) => MaterialApp(
+        locale: const Locale('ro'),
+        supportedLocales: const [Locale('ro')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: home,
+      );
+
+  testWidgets('the date picker is in Romanian', (tester) async {
+    await tester.pumpWidget(romanianApp(DateSelectionScreen(
+        employee: Employee(id: 'e', name: 'Ana', company: 'Marecom'))));
+    await tester.tap(find.byIcon(Icons.calendar_today));
+    await tester.pumpAndSettle();
+
+    final cancel = MaterialLocalizations.of(
+            tester.element(find.byType(DatePickerDialog)))
+        .cancelButtonLabel;
+    expect(cancel, isNot('Cancel'));
+    expect(find.text(cancel), findsOneWidget);
+    expect(find.text('Cancel'), findsNothing);
+    expect(find.text('Select date'), findsNothing);
+  });
+
+  testWidgets('all nine excused-hours buttons fit on a small phone',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(romanianApp(ExcusedHoursScreen(
+        employee: Employee(id: 'e', name: 'Ana', company: 'Marecom'),
+        date: DateTime(2026, 11, 14))));
+    await tester.pumpAndSettle();
+
+    final continueTop = tester.getTopLeft(find.text('Continuă')).dy;
+    for (final label in ['Niciuna', '1h', '2h', '3h', '4h', '5h', '6h', '7h', '8h']) {
+      expect(find.text(label), findsOneWidget);
+      expect(tester.getBottomLeft(find.text(label)).dy, lessThan(continueTop),
+          reason: '$label must be above the Continue button');
+    }
+
+    // Choosing hours shows the deduction without overflowing the screen.
+    await tester.tap(find.text('8h'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Reținere: 8 h'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('work dates are stored as YYYY-MM-DD in local time', () {
+    expect(LocalDb.isoDay(DateTime(2026, 3, 7, 23, 59)), '2026-03-07');
+    expect(LocalDb.isoDay(DateTime(2026, 11, 14)), '2026-11-14');
+  });
+
+  test('submission ids are distinct, valid v4 UUIDs', () {
+    final a = SubmissionService.newId();
+    final b = SubmissionService.newId();
+    final v4 = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+    expect(a, matches(v4));
+    expect(b, matches(v4));
+    expect(a, isNot(b));
+  });
+
+  test('Romanian count phrases', () {
+    expect(roCount(1, 'articol', 'articole'), '1 articol');
+    expect(roCount(3, 'articol', 'articole'), '3 articole');
+    expect(roCount(19, 'articol', 'articole'), '19 articole');
+    expect(roCount(20, 'articol', 'articole'), '20 de articole');
+    expect(roCount(100, 'bucată', 'bucăți'), '100 de bucăți');
+    expect(roCount(101, 'bucată', 'bucăți'), '101 bucăți');
+    expect(roCount(120, 'bucată', 'bucăți'), '120 de bucăți');
   });
 }

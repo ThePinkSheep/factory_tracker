@@ -16,7 +16,7 @@ class Item {
             id: json['id'] as String,
             name: json['name'] as String,
             rate: (json['rate'] as num).toDouble(),
-            averagePerDay: (json['average_per_day'] as num).toDouble(),
+            averagePerDay: (json['average_per_day'] as num?)?.toDouble() ?? 0,
         );
     }
 

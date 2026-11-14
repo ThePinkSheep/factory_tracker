@@ -1,10 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ro">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Factory Tracker Dashboard</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <title>Factory Tracker – Panou de administrare</title>
+  <!-- Exact version plus a checksum: the browser refuses the file if it ever changes. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"
+          integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O"
+          crossorigin="anonymous"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -222,6 +225,9 @@
       margin-left: auto;
     }
 
+    .view-toggle { display: flex; gap: 8px; margin-bottom: 16px; }
+    .num { text-align: right; }
+    .negative { color: #d93025; }
     .summary-cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -278,6 +284,12 @@
       margin-bottom: 28px;
     }
 
+    .hint {
+      font-size: 12px;
+      color: #888;
+      margin-top: 4px;
+    }
+
     .error-msg {
       color: #ea4335;
       font-size: 13px;
@@ -292,30 +304,30 @@
 <div class="login-screen" id="login-screen">
   <div class="login-card">
     <h2>Factory Tracker</h2>
-    <p>Sign in to continue</p>
+    <p>Autentifică-te pentru a continua</p>
     <div class="form-group">
       <label>Email</label>
-      <input type="email" id="login-email" placeholder="your@email.com" />
+      <input type="email" id="login-email" placeholder="nume@email.com" />
     </div>
     <div class="form-group">
-      <label>Password</label>
+      <label>Parolă</label>
       <input type="password" id="login-password" placeholder="••••••••" />
     </div>
-    <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="signIn()">Sign In</button>
+    <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="signIn()">Intră în cont</button>
     <div class="error-msg" id="login-error"></div>
   </div>
 </div>
 
 <div id="main-content" style="display:none">
   <header style="display:flex;justify-content:space-between;align-items:center">
-    <span>Factory Tracker Dashboard</span>
-    <button class="btn btn-outline" style="color:white;border-color:white" onclick="signOut()">Sign Out</button>
+    <span>Factory Tracker – Panou de administrare</span>
+    <button class="btn btn-outline" style="background:transparent;color:white;border-color:white" onclick="signOut()">Deconectare</button>
   </header>
 
   <div class="tabs">
-    <div class="tab active" onclick="switchTab('employees')">Employees</div>
-    <div class="tab" onclick="switchTab('items')">Items</div>
-    <div class="tab" onclick="switchTab('payroll')">Payroll</div>
+    <div class="tab active" onclick="switchTab('employees')">Angajați</div>
+    <div class="tab" onclick="switchTab('items')">Articole</div>
+    <div class="tab" onclick="switchTab('payroll')">Salarizare</div>
   </div>
 
   <div class="content">
@@ -324,23 +336,24 @@
     <div id="tab-employees" class="panel active">
       <div class="card">
         <div class="card-header">
-          <span class="card-title">Employees</span>
-          <button class="btn btn-primary" onclick="openEmployeeModal()">+ Add Employee</button>
+          <span class="card-title">Angajați</span>
+          <button class="btn btn-primary" onclick="openEmployeeModal()">+ Adaugă angajat</button>
         </div>
         <div class="search-bar">
-          <input type="text" placeholder="Search by name or company..." oninput="filterEmployees(this.value)" />
+          <input type="text" id="employee-search" placeholder="Caută după nume sau firmă..." oninput="filterEmployees(this.value)" />
         </div>
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Company</th>
-              <th>Added</th>
-              <th>Actions</th>
+              <th>Nume</th>
+              <th>Firmă</th>
+              <th>Adăugat</th>
+              <th>Stare</th>
+              <th>Acțiuni</th>
             </tr>
           </thead>
           <tbody id="employees-body">
-            <tr><td colspan="4" class="loading">Loading...</td></tr>
+            <tr><td colspan="5" class="loading">Se încarcă...</td></tr>
           </tbody>
         </table>
       </div>
@@ -350,21 +363,21 @@
     <div id="tab-items" class="panel">
       <div class="card">
         <div class="card-header">
-          <span class="card-title">Items</span>
-          <button class="btn btn-primary" onclick="openItemModal()">+ Add Item</button>
+          <span class="card-title">Articole</span>
+          <button class="btn btn-primary" onclick="openItemModal()">+ Adaugă articol</button>
         </div>
         <table>
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Rate (RON)</th>
-              <th>Avg / Day</th>
-              <th>Status</th>
-              <th>Actions</th>
+              <th>Nume</th>
+              <th>Tarif (RON)</th>
+              <th>Medie / zi</th>
+              <th>Stare</th>
+              <th>Acțiuni</th>
             </tr>
           </thead>
           <tbody id="items-body">
-            <tr><td colspan="5" class="loading">Loading...</td></tr>
+            <tr><td colspan="5" class="loading">Se încarcă...</td></tr>
           </tbody>
         </table>
       </div>
@@ -374,45 +387,89 @@
     <div id="tab-payroll" class="panel">
       <div class="card">
         <div class="card-header">
-          <span class="card-title">Payroll Report</span>
-          <button class="btn btn-outline csv-btn" onclick="exportCSV()">Export CSV</button>
+          <span class="card-title">Raport de salarizare</span>
+          <button class="btn btn-outline csv-btn" onclick="exportCSV()">Exportă CSV</button>
         </div>
 
         <div class="filters">
           <div class="form-group">
-            <label>Employee</label>
+            <label>Angajat</label>
             <select id="payroll-employee">
-              <option value="">All employees</option>
+              <option value="">Toți angajații</option>
             </select>
           </div>
           <div class="form-group">
-            <label>From</label>
+            <label>De la</label>
             <input type="date" id="payroll-from" />
           </div>
           <div class="form-group">
-            <label>To</label>
+            <label>Până la</label>
             <input type="date" id="payroll-to" />
           </div>
-          <button class="btn btn-primary" onclick="loadPayroll()">Search</button>
+          <button class="btn btn-primary" onclick="loadPayroll()">Caută</button>
         </div>
 
         <div id="payroll-summary" class="summary-cards" style="display:none"></div>
 
-        <table>
+        <div class="view-toggle">
+          <button id="view-btn-employee" class="btn btn-primary btn-sm" onclick="setPayrollView('employee')">Pe angajat</button>
+          <button id="view-btn-detail" class="btn btn-outline btn-sm" onclick="setPayrollView('detail')">Detaliat</button>
+          <button id="view-btn-subs" class="btn btn-outline btn-sm" onclick="setPayrollView('subs')">Înregistrări</button>
+        </div>
+
+        <table id="payroll-employee-table">
           <thead>
             <tr>
-              <th>Employee</th>
-              <th>Work Date</th>
-              <th>Item</th>
-              <th>Quantity</th>
-              <th>Rate (RON)</th>
-              <th>Earned (RON)</th>
+              <th>Angajat</th>
+              <th>Firmă</th>
+              <th class="num">Zile</th>
+              <th class="num">Bucăți</th>
+              <th class="num">Brut (RON)</th>
+              <th class="num">Ore învoite</th>
+              <th class="num">Reținere (RON)</th>
+              <th class="num">Net (RON)</th>
+            </tr>
+          </thead>
+          <tbody id="payroll-employee-body">
+            <tr><td colspan="8" class="empty">Alege filtrele și apasă „Caută”.</td></tr>
+          </tbody>
+          <tfoot id="payroll-employee-foot"></tfoot>
+        </table>
+
+        <table id="payroll-detail-table" style="display:none">
+          <thead>
+            <tr>
+              <th>Angajat</th>
+              <th>Data lucrată</th>
+              <th>Articol</th>
+              <th>Cantitate</th>
+              <th>Tarif (RON)</th>
+              <th>Câștig (RON)</th>
             </tr>
           </thead>
           <tbody id="payroll-body">
-            <tr><td colspan="6" class="empty">Select filters and click Search.</td></tr>
+            <tr><td colspan="6" class="empty">Alege filtrele și apasă „Caută”.</td></tr>
           </tbody>
           <tfoot id="payroll-foot"></tfoot>
+        </table>
+
+        <!-- One row per submission; this is where a wrong one is deleted. -->
+        <table id="payroll-subs-table" style="display:none">
+          <thead>
+            <tr>
+              <th>Angajat</th>
+              <th>Data lucrată</th>
+              <th class="num">Bucăți</th>
+              <th class="num">Brut (RON)</th>
+              <th class="num">Ore învoite</th>
+              <th class="num">Net (RON)</th>
+              <th>Introdus la</th>
+              <th>Acțiuni</th>
+            </tr>
+          </thead>
+          <tbody id="payroll-subs-body">
+            <tr><td colspan="8" class="empty">Alege filtrele și apasă „Caută”.</td></tr>
+          </tbody>
         </table>
       </div>
     </div>
@@ -423,19 +480,27 @@
 <!-- ── Employee Modal ── -->
 <div class="modal-overlay" id="employee-modal">
   <div class="modal">
-    <h3 id="employee-modal-title">Add Employee</h3>
+    <h3 id="employee-modal-title">Adaugă angajat</h3>
     <input type="hidden" id="employee-id" />
     <div class="form-group">
-      <label>Name</label>
-      <input type="text" id="employee-name" placeholder="Full name" />
+      <label>Nume</label>
+      <input type="text" id="employee-name" placeholder="Nume complet" />
     </div>
     <div class="form-group">
-      <label>Company</label>
-      <input type="text" id="employee-company" placeholder="Company name" />
+      <label>Firmă</label>
+      <input type="text" id="employee-company" placeholder="Numele firmei" />
+    </div>
+    <div class="form-group">
+      <label>Stare</label>
+      <select id="employee-active">
+        <option value="true">Activ</option>
+        <option value="false">Inactiv</option>
+      </select>
+      <div class="hint">Un angajat inactiv nu mai apare în aplicație; istoricul lui rămâne.</div>
     </div>
     <div class="modal-actions">
-      <button class="btn btn-outline" onclick="closeEmployeeModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveEmployee()">Save</button>
+      <button class="btn btn-outline" onclick="closeEmployeeModal()">Anulează</button>
+      <button class="btn btn-primary" onclick="saveEmployee()">Salvează</button>
     </div>
   </div>
 </div>
@@ -443,54 +508,108 @@
 <!-- ── Item Modal ── -->
 <div class="modal-overlay" id="item-modal">
   <div class="modal">
-    <h3 id="item-modal-title">Add Item</h3>
+    <h3 id="item-modal-title">Adaugă articol</h3>
     <input type="hidden" id="item-id" />
     <div class="form-group">
-      <label>Name</label>
-      <input type="text" id="item-name" placeholder="Item name" />
+      <label>Nume</label>
+      <input type="text" id="item-name" placeholder="Numele articolului" />
     </div>
     <div class="form-group">
-      <label>Rate (RON per unit)</label>
+      <label>Tarif (RON pe bucată)</label>
       <input type="number" id="item-rate" placeholder="0.00" step="0.01" min="0" />
+      <div class="hint">Un tarif nou se aplică doar înregistrărilor trimise de acum înainte.</div>
     </div>
     <div class="form-group">
-      <label>Average per Day</label>
+      <label>Medie pe zi</label>
       <input type="number" id="item-avg" placeholder="0" min="0" />
     </div>
     <div class="form-group">
-      <label>Status</label>
+      <label>Stare</label>
       <select id="item-active">
-        <option value="true">Active</option>
-        <option value="false">Inactive</option>
+        <option value="true">Activ</option>
+        <option value="false">Inactiv</option>
       </select>
     </div>
     <div class="modal-actions">
-      <button class="btn btn-outline" onclick="closeItemModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveItem()">Save</button>
+      <button class="btn btn-outline" onclick="closeItemModal()">Anulează</button>
+      <button class="btn btn-primary" onclick="saveItem()">Salvează</button>
     </div>
   </div>
 </div>
 
 <script>
   // ── Config ───────────────────────────────────────────────────────────────
+  // This key is the public ("publishable") one and is meant to be visible.
+  // What an account may do is decided by the database rules, not this page.
   const  SUPABASE_URL = 'https://bznpuncahsdafezgpocz.supabase.co';
   const  SUPABASE_KEY = 'sb_publishable_Y03V-I3A3SQ_tzPTx8ZmRQ_U_jC6PAe';
   const { createClient } = supabase;
   const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  // ── AUTH ─────────────────────────────────────────────────────────────────
-  async function checkAuth() {
-    const { data: { session } } = await db.auth.getSession();
-    if (session) {
-      showDashboard();
-    } else {
-      showLogin();
-    }
+  const EXCUSED_HOUR_RATE = 20; // RON, fixed for all employees
+  const NOT_CHANGED = 'nu s-a modificat nimic (contul nu are voie sau rândul nu mai există)';
+
+  // ── Helpers ──────────────────────────────────────────────────────────────
+  // Text from the database always goes through esc() before it is put into
+  // the page, so a name can never be read as HTML or script.
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  const pad2 = n => String(n).padStart(2, '0');
+  function fmt(n)     { return Number(n).toFixed(2); }
+  // Money is added up in bani (whole numbers) so totals always match the rows.
+  function toBani(n)  { return Math.round(Number(n) * 100 + 1e-7); }
+  function fmtBani(b) { return (b / 100).toFixed(2); }
+  function fmtDate(d) { return d ? d.split('T')[0].split('-').reverse().join('/') : '-'; }
+  function fmtDateTime(d) {
+    const t = d ? new Date(d) : null;
+    if (!t || isNaN(t)) return '-';
+    return `${pad2(t.getDate())}/${pad2(t.getMonth() + 1)}/${t.getFullYear()} ${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+  }
+  // YYYY-MM-DD in local time (toISOString would shift to UTC).
+  function isoLocal(d){ return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+  const isActive = row => row.active !== false;
+
+  function setRows(tbodyId, colspan, cls, text) {
+    document.getElementById(tbodyId).innerHTML =
+      `<tr><td colspan="${colspan}" class="${cls}">${esc(text)}</td></tr>`;
   }
 
-  function showLogin() {
+  // Turns a Supabase error into something the user can act on.
+  function explain(error) {
+    const msg = error?.message || '';
+    if (error?.code === '23503') return 'este folosit în înregistrări existente';
+    if (error?.code === '42501' || /row-level security|permission denied/i.test(msg)) return 'acest cont nu are voie să facă asta';
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) return 'nu există conexiune la internet';
+    return msg || 'eroare necunoscută';
+  }
+
+  // ── AUTH ─────────────────────────────────────────────────────────────────
+  // Only admin accounts may use the dashboard. The database enforces that as
+  // well; the check here gives a clear message instead of empty tables.
+  function isAdmin(session) { return session?.user?.app_metadata?.app_role === 'admin'; }
+
+  async function enter(session) {
+    if (!isAdmin(session)) {
+      await db.auth.signOut();
+      showLogin('Acest cont nu are voie să folosească panoul de administrare.');
+      return;
+    }
+    showDashboard();
+    loadEmployees();
+    loadItems();
+  }
+
+  async function checkAuth() {
+    const { data: { session } } = await db.auth.getSession();
+    if (session) enter(session); else showLogin();
+  }
+
+  function showLogin(message) {
     document.getElementById('login-screen').style.display = 'flex';
     document.getElementById('main-content').style.display = 'none';
+    if (message !== undefined) document.getElementById('login-error').textContent = message;
   }
 
   function showDashboard() {
@@ -504,25 +623,31 @@
     const errEl    = document.getElementById('login-error');
     errEl.textContent = '';
 
-    const { error } = await db.auth.signInWithPassword({ email, password });
+    const { data, error } = await db.auth.signInWithPassword({ email, password });
     if (error) {
-      errEl.textContent = 'Invalid email or password.';
+      errEl.textContent = /invalid login credentials/i.test(error.message)
+        ? 'Email sau parolă greșită.'
+        : 'Autentificarea nu a reușit: ' + explain(error);
       return;
     }
-    showDashboard();
-    loadEmployees();
-    loadItems();
+    enter(data.session);
   }
 
   async function signOut() {
     await db.auth.signOut();
-    showLogin();
+    showLogin('');
   }
 
+  // The login expired or was revoked while the page was open.
+  db.auth.onAuthStateChange(event => { if (event === 'SIGNED_OUT') showLogin(); });
 
   // ── State ─────────────────────────────────────────────────────────────────
   let allEmployees = [];
-  let payrollData  = [];
+  let allItems     = [];
+  let payrollLines = [];   // one row per submission line
+  let payrollByEmp = [];   // one row per employee
+  let payrollSubs  = [];   // one row per submission
+  let payrollView  = 'employee';
 
   // ── Tabs ──────────────────────────────────────────────────────────────────
   function switchTab(name) {
@@ -533,51 +658,64 @@
     document.getElementById('tab-' + name).classList.add('active');
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
-  function fmt(n)    { return parseFloat(n).toFixed(2); }
-  function fmtDate(d){ return d ? d.split('T')[0].split('-').reverse().join('/') : '-'; }
+  // Edit/Delete buttons carry only a row id; the row itself is looked up in
+  // memory, so no database text ever ends up inside an onclick attribute.
+  document.addEventListener('click', ev => {
+    const btn = ev.target.closest('[data-action]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    switch (btn.dataset.action) {
+      case 'edit-employee':     openEmployeeModal(allEmployees.find(e => e.id === id)); break;
+      case 'delete-employee':   deleteEmployee(allEmployees.find(e => e.id === id)); break;
+      case 'edit-item':         openItemModal(allItems.find(i => i.id === id)); break;
+      case 'delete-item':       deleteItem(allItems.find(i => i.id === id)); break;
+      case 'delete-submission': deleteSubmission(payrollSubs.find(s => s.id === id)); break;
+    }
+  });
 
   // ── EMPLOYEES ─────────────────────────────────────────────────────────────
   async function loadEmployees() {
     const { data, error } = await db.from('employees').select('*').order('name');
-    if (error) { console.error(error); return; }
+    if (error) {
+      console.error(error);
+      setRows('employees-body', 5, 'empty', 'Angajații nu au putut fi încărcați: ' + explain(error));
+      return;
+    }
     allEmployees = data;
-    renderEmployees(data);
+    filterEmployees(document.getElementById('employee-search').value);
     populateEmployeeSelect(data);
   }
 
   function renderEmployees(list) {
-    const tbody = document.getElementById('employees-body');
-    if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="empty">No employees found.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = list.map(e => `
+    if (!list.length) { setRows('employees-body', 5, 'empty', 'Niciun angajat găsit.'); return; }
+    document.getElementById('employees-body').innerHTML = list.map(e => `
       <tr>
-        <td><strong>${e.name}</strong></td>
-        <td>${e.company || '-'}</td>
-        <td>${fmtDate(e.created_at)}</td>
+        <td><strong>${esc(e.name)}</strong></td>
+        <td>${esc(e.company || '-')}</td>
+        <td>${esc(fmtDate(e.created_at))}</td>
+        <td><span class="badge ${isActive(e) ? 'badge-active' : 'badge-inactive'}">${isActive(e) ? 'Activ' : 'Inactiv'}</span></td>
         <td>
-          <button class="btn btn-outline btn-sm" onclick="openEmployeeModal('${e.id}','${e.name.replace(/'/g,"\\'")}','${(e.company||'').replace(/'/g,"\\'")}')">Edit</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteEmployee('${e.id}','${e.name.replace(/'/g,"\\'")}')">Delete</button>
+          <button class="btn btn-outline btn-sm" data-action="edit-employee" data-id="${esc(e.id)}">Editează</button>
+          <button class="btn btn-danger btn-sm" data-action="delete-employee" data-id="${esc(e.id)}">Șterge</button>
         </td>
       </tr>
     `).join('');
   }
 
   function filterEmployees(q) {
-    const filtered = allEmployees.filter(e =>
-      e.name.toLowerCase().includes(q.toLowerCase()) ||
-      (e.company || '').toLowerCase().includes(q.toLowerCase())
-    );
-    renderEmployees(filtered);
+    q = (q || '').toLowerCase();
+    renderEmployees(allEmployees.filter(e =>
+      e.name.toLowerCase().includes(q) ||
+      (e.company || '').toLowerCase().includes(q)
+    ));
   }
 
-  function openEmployeeModal(id='', name='', company='') {
-    document.getElementById('employee-modal-title').textContent = id ? 'Edit Employee' : 'Add Employee';
-    document.getElementById('employee-id').value      = id;
-    document.getElementById('employee-name').value    = name;
-    document.getElementById('employee-company').value = company;
+  function openEmployeeModal(emp) {
+    document.getElementById('employee-modal-title').textContent = emp ? 'Editează angajat' : 'Adaugă angajat';
+    document.getElementById('employee-id').value      = emp?.id || '';
+    document.getElementById('employee-name').value    = emp?.name || '';
+    document.getElementById('employee-company').value = emp?.company || '';
+    document.getElementById('employee-active').value  = String(!emp || isActive(emp));
     document.getElementById('employee-modal').classList.add('open');
   }
 
@@ -589,57 +727,70 @@
     const id      = document.getElementById('employee-id').value;
     const name    = document.getElementById('employee-name').value.trim();
     const company = document.getElementById('employee-company').value.trim();
+    const active  = document.getElementById('employee-active').value === 'true';
 
-    if (!name) { alert('Name is required.'); return; }
+    if (!name) { alert('Numele este obligatoriu.'); return; }
 
-    if (id) {
-      await db.from('employees').update({ name, company }).eq('id', id);
-    } else {
-      await db.from('employees').insert({ name, company });
+    const row = { name, company, active };
+    const { data, error } = id
+      ? await db.from('employees').update(row).eq('id', id).select('id')
+      : await db.from('employees').insert(row).select('id');
+    if (error || !data?.length) {
+      alert('Angajatul nu a putut fi salvat: ' + (error ? explain(error) : NOT_CHANGED));
+      return;
     }
 
     closeEmployeeModal();
     loadEmployees();
   }
 
-  async function deleteEmployee(id, name) {
-    if (!confirm(`Delete employee "${name}"? This cannot be undone.`)) return;
-    const { error } = await db.from('employees').delete().eq('id', id);
-    if (error) { alert('Error deleting employee: ' + error.message); return; }
+  async function deleteEmployee(emp) {
+    if (!emp) return;
+    if (!confirm(`Ștergi angajatul „${emp.name}”? Acțiunea nu poate fi anulată.`)) return;
+    const { data, error } = await db.from('employees').delete().eq('id', emp.id).select('id');
+    if (error?.code === '23503') {
+      alert(`„${emp.name}” are înregistrări, deci nu poate fi șters.\n\nSetează-l pe Inactiv: nu mai apare în aplicație, iar istoricul de salarizare rămâne.`);
+      return;
+    }
+    if (error || !data?.length) {
+      alert('Angajatul nu a putut fi șters: ' + (error ? explain(error) : NOT_CHANGED));
+      return;
+    }
     loadEmployees();
   }
 
   // ── ITEMS ─────────────────────────────────────────────────────────────────
   async function loadItems() {
     const { data, error } = await db.from('items').select('*').order('name');
-    if (error) { console.error(error); return; }
-
-    const tbody = document.getElementById('items-body');
-    if (!data.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="empty">No items found.</td></tr>';
+    if (error) {
+      console.error(error);
+      setRows('items-body', 5, 'empty', 'Articolele nu au putut fi încărcate: ' + explain(error));
       return;
     }
-    tbody.innerHTML = data.map(i => `
+    allItems = data;
+    if (!data.length) { setRows('items-body', 5, 'empty', 'Niciun articol găsit.'); return; }
+
+    document.getElementById('items-body').innerHTML = data.map(i => `
       <tr>
-        <td><strong>${i.name}</strong></td>
-        <td>${fmt(i.rate)}</td>
-        <td>${i.average_per_day ?? '-'}</td>
-        <td><span class="badge ${i.active ? 'badge-active' : 'badge-inactive'}">${i.active ? 'Active' : 'Inactive'}</span></td>
+        <td><strong>${esc(i.name)}</strong></td>
+        <td>${esc(fmt(i.rate))}</td>
+        <td>${esc(i.average_per_day ?? '-')}</td>
+        <td><span class="badge ${i.active ? 'badge-active' : 'badge-inactive'}">${i.active ? 'Activ' : 'Inactiv'}</span></td>
         <td>
-          <button class="btn btn-outline btn-sm" onclick="openItemModal('${i.id}','${i.name.replace(/'/g,"\\'")}','${i.rate}','${i.average_per_day}','${i.active}')">Edit</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteItem('${i.id}','${i.name.replace(/'/g,"\\'")}')">Delete</button>
+          <button class="btn btn-outline btn-sm" data-action="edit-item" data-id="${esc(i.id)}">Editează</button>
+          <button class="btn btn-danger btn-sm" data-action="delete-item" data-id="${esc(i.id)}">Șterge</button>
         </td>
       </tr>
     `).join('');
   }
 
-  function openItemModal(id='', name='', rate='', avg='', active='true') {
-    document.getElementById('item-modal-title').textContent = id ? 'Edit Item' : 'Add Item';
-    document.getElementById('item-id').value     = id;
-    document.getElementById('item-name').value   = name;
-    document.getElementById('item-rate').value   = rate;
-    document.getElementById('item-avg').value    = avg;
-    document.getElementById('item-active').value = active.toString();
+  function openItemModal(item) {
+    document.getElementById('item-modal-title').textContent = item ? 'Editează articol' : 'Adaugă articol';
+    document.getElementById('item-id').value     = item?.id || '';
+    document.getElementById('item-name').value   = item?.name || '';
+    document.getElementById('item-rate').value   = item?.rate ?? '';
+    document.getElementById('item-avg').value    = item?.average_per_day ?? '';
+    document.getElementById('item-active').value = String(item ? !!item.active : true);
     document.getElementById('item-modal').classList.add('open');
   }
 
@@ -654,31 +805,69 @@
     const avg    = parseInt(document.getElementById('item-avg').value) || 0;
     const active = document.getElementById('item-active').value === 'true';
 
-    if (!name)      { alert('Name is required.'); return; }
-    if (isNaN(rate)){ alert('Rate must be a number.'); return; }
+    if (!name)                  { alert('Numele este obligatoriu.'); return; }
+    if (isNaN(rate) || rate < 0){ alert('Tariful trebuie să fie un număr, zero sau mai mare.'); return; }
 
-    if (id) {
-      await db.from('items').update({ name, rate, average_per_day: avg, active }).eq('id', id);
-    } else {
-      await db.from('items').insert({ name, rate, average_per_day: avg, active });
+    const row = { name, rate, average_per_day: avg, active };
+    const { data, error } = id
+      ? await db.from('items').update(row).eq('id', id).select('id')
+      : await db.from('items').insert(row).select('id');
+    if (error || !data?.length) {
+      alert('Articolul nu a putut fi salvat: ' + (error ? explain(error) : NOT_CHANGED));
+      return;
     }
 
     closeItemModal();
     loadItems();
   }
 
-  async function deleteItem(id, name) {
-    if (!confirm(`Delete item "${name}"? This cannot be undone.`)) return;
-    const { error } = await db.from('items').delete().eq('id', id);
-    if (error) { alert('Error deleting item: ' + error.message); return; }
+  async function deleteItem(item) {
+    if (!item) return;
+    if (!confirm(`Ștergi articolul „${item.name}”? Acțiunea nu poate fi anulată.`)) return;
+    const { data, error } = await db.from('items').delete().eq('id', item.id).select('id');
+    if (error?.code === '23503') {
+      alert(`„${item.name}” apare în înregistrări, deci nu poate fi șters.\n\nSetează-l pe Inactiv: nu mai apare în aplicație, iar istoricul de salarizare rămâne.`);
+      return;
+    }
+    if (error || !data?.length) {
+      alert('Articolul nu a putut fi șters: ' + (error ? explain(error) : NOT_CHANGED));
+      return;
+    }
     loadItems();
   }
 
   // ── PAYROLL ───────────────────────────────────────────────────────────────
   function populateEmployeeSelect(employees) {
     const sel = document.getElementById('payroll-employee');
-    sel.innerHTML = '<option value="">All employees</option>' +
-      employees.map(e => `<option value="${e.id}">${e.name}</option>`).join('');
+    const current = sel.value;
+    sel.innerHTML = '<option value="">Toți angajații</option>' +
+      employees.map(e => `<option value="${esc(e.id)}">${esc(e.name)}${isActive(e) ? '' : ' (inactiv)'}</option>`).join('');
+    sel.value = current;
+  }
+
+  // Supabase returns at most 1000 rows per request, so ask page by page until
+  // a page comes back empty. Without this a busy month is silently cut short.
+  async function fetchSubmissions(employeeId, from, to) {
+    const pageSize = 1000;
+    const rows = [];
+    for (;;) {
+      let query = db.from('submissions').select(`
+        id, work_date, excused_hours, submitted_at, employee_id,
+        employees ( name, company ),
+        submission_lines ( quantity, rate, items ( name ) )
+      `);
+      if (employeeId) query = query.eq('employee_id', employeeId);
+      if (from)       query = query.gte('work_date', from);
+      if (to)         query = query.lte('work_date', to);
+
+      const { data, error } = await query
+        .order('work_date', { ascending: false })
+        .order('id')
+        .range(rows.length, rows.length + pageSize - 1);
+      if (error) throw error;
+      if (!data.length) return rows;
+      rows.push(...data);
+    }
   }
 
   async function loadPayroll() {
@@ -686,115 +875,252 @@
     const from       = document.getElementById('payroll-from').value;
     const to         = document.getElementById('payroll-to').value;
 
-    const tbody = document.getElementById('payroll-body');
-    tbody.innerHTML = '<tr><td colspan="6" class="loading">Loading...</td></tr>';
+    setRows('payroll-employee-body', 8, 'loading', 'Se încarcă...');
+    setRows('payroll-body', 6, 'loading', 'Se încarcă...');
+    setRows('payroll-subs-body', 8, 'loading', 'Se încarcă...');
 
-    let query = db.from('submissions').select(`
-      work_date,
-      employees ( name, company ),
-      submission_lines (
-        quantity,
-        items ( name, rate )
-      )
-    `).order('work_date', { ascending: false });
+    let data;
+    try {
+      data = await fetchSubmissions(employeeId, from, to);
+    } catch (error) {
+      console.error(error);
+      payrollLines = []; payrollByEmp = []; payrollSubs = [];
+      const msg = 'Datele nu au putut fi încărcate: ' + explain(error);
+      setRows('payroll-employee-body', 8, 'empty', msg);
+      setRows('payroll-body', 6, 'empty', msg);
+      setRows('payroll-subs-body', 8, 'empty', msg);
+      document.getElementById('payroll-employee-foot').innerHTML = '';
+      document.getElementById('payroll-foot').innerHTML = '';
+      document.getElementById('payroll-summary').style.display = 'none';
+      return;
+    }
 
-    if (employeeId) query = query.eq('employee_id', employeeId);
-    if (from)       query = query.gte('work_date', from);
-    if (to)         query = query.lte('work_date', to);
-
-    const { data, error } = await query;
-    if (error) { console.error(error); tbody.innerHTML = '<tr><td colspan="6" class="empty">Error loading data.</td></tr>'; return; }
-
-    // Flatten rows
-    payrollData = [];
+    // One pass: lines, per-submission totals and per-employee totals.
+    payrollLines = [];
+    payrollSubs  = [];
+    const byEmp = new Map();
     data.forEach(sub => {
+      const name    = sub.employees?.name || '-';
+      const company = sub.employees?.company || '';
+      const excused = sub.excused_hours || 0;
+      if (!byEmp.has(sub.employee_id)) {
+        byEmp.set(sub.employee_id, { employee: name, company, days: new Set(), units: 0, gross: 0, excused: 0 });
+      }
+      const agg = byEmp.get(sub.employee_id);
+      agg.days.add(sub.work_date);
+      agg.excused += excused;
+
+      let units = 0, gross = 0;
       (sub.submission_lines || []).forEach(line => {
-        payrollData.push({
-          employee: sub.employees?.name || '-',
-          company:  sub.employees?.company || '-',
+        // The rate stored with the line: what applied when it was submitted.
+        const rate   = Number(line.rate) || 0;
+        const earned = toBani(line.quantity * rate);
+        units += line.quantity;
+        gross += earned;
+        payrollLines.push({
+          employee: name,
+          company,
           date:     sub.work_date,
           item:     line.items?.name || '-',
           quantity: line.quantity,
-          rate:     line.items?.rate || 0,
-          earned:   line.quantity * (line.items?.rate || 0),
+          rate,
+          earned,
         });
       });
+      agg.units += units;
+      agg.gross += gross;
+
+      payrollSubs.push({
+        id: sub.id,
+        employee: name,
+        company,
+        date: sub.work_date,
+        units,
+        gross,
+        excused,
+        net: gross - toBani(excused * EXCUSED_HOUR_RATE),
+        submittedAt: sub.submitted_at,
+      });
     });
+
+    payrollByEmp = [...byEmp.values()]
+      .map(a => {
+        const deduction = toBani(a.excused * EXCUSED_HOUR_RATE);
+        return { ...a, days: a.days.size, deduction, net: a.gross - deduction };
+      })
+      .sort((a, b) => a.employee.localeCompare(b.employee, 'ro'));
 
     renderPayroll();
   }
 
+  function setPayrollView(view) {
+    payrollView = view;
+    for (const [name, table] of [['employee', 'payroll-employee-table'], ['detail', 'payroll-detail-table'], ['subs', 'payroll-subs-table']]) {
+      document.getElementById(table).style.display = view === name ? '' : 'none';
+      document.getElementById('view-btn-' + name).className = 'btn btn-sm ' + (view === name ? 'btn-primary' : 'btn-outline');
+    }
+  }
+
   function renderPayroll() {
-    const tbody = document.getElementById('payroll-body');
-    const tfoot = document.getElementById('payroll-foot');
+    const efoot   = document.getElementById('payroll-employee-foot');
+    const tfoot   = document.getElementById('payroll-foot');
     const summary = document.getElementById('payroll-summary');
 
-    if (!payrollData.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty">No data for selected filters.</td></tr>';
+    if (!payrollSubs.length) {
+      const msg = 'Nicio înregistrare pentru filtrele alese.';
+      setRows('payroll-employee-body', 8, 'empty', msg);
+      setRows('payroll-body', 6, 'empty', msg);
+      setRows('payroll-subs-body', 8, 'empty', msg);
+      efoot.innerHTML = '';
       tfoot.innerHTML = '';
       summary.style.display = 'none';
       return;
     }
 
-    tbody.innerHTML = payrollData.map(r => `
+    // Per-employee view
+    document.getElementById('payroll-employee-body').innerHTML = payrollByEmp.map(r => `
       <tr>
-        <td>${r.employee}</td>
-        <td>${fmtDate(r.date)}</td>
-        <td>${r.item}</td>
-        <td>${r.quantity}</td>
-        <td>${fmt(r.rate)}</td>
-        <td><strong>${fmt(r.earned)}</strong></td>
+        <td><strong>${esc(r.employee)}</strong></td>
+        <td>${esc(r.company || '-')}</td>
+        <td class="num">${r.days}</td>
+        <td class="num">${r.units}</td>
+        <td class="num">${fmtBani(r.gross)}</td>
+        <td class="num">${r.excused || '-'}</td>
+        <td class="num">${r.deduction ? '-' + fmtBani(r.deduction) : '-'}</td>
+        <td class="num ${r.net < 0 ? 'negative' : ''}"><strong>${fmtBani(r.net)}</strong></td>
       </tr>
     `).join('');
 
-    const total = payrollData.reduce((s, r) => s + r.earned, 0);
-    const totalQty = payrollData.reduce((s, r) => s + r.quantity, 0);
-    const uniqueEmployees = new Set(payrollData.map(r => r.employee)).size;
+    const totalQty   = payrollByEmp.reduce((s, r) => s + r.units, 0);
+    const totalGross = payrollByEmp.reduce((s, r) => s + r.gross, 0);
+    const totalExc   = payrollByEmp.reduce((s, r) => s + r.excused, 0);
+    const totalDed   = payrollByEmp.reduce((s, r) => s + r.deduction, 0);
+    const totalNet   = totalGross - totalDed;
+
+    efoot.innerHTML = `
+      <tr class="total-row">
+        <td colspan="3">Total</td>
+        <td class="num">${totalQty}</td>
+        <td class="num">${fmtBani(totalGross)}</td>
+        <td class="num">${totalExc}</td>
+        <td class="num">-${fmtBani(totalDed)}</td>
+        <td class="num">${fmtBani(totalNet)} RON</td>
+      </tr>
+    `;
+
+    // Detailed view
+    document.getElementById('payroll-body').innerHTML = payrollLines.length ? payrollLines.map(r => `
+      <tr>
+        <td>${esc(r.employee)}</td>
+        <td>${esc(fmtDate(r.date))}</td>
+        <td>${esc(r.item)}</td>
+        <td>${r.quantity}</td>
+        <td>${esc(fmt(r.rate))}</td>
+        <td><strong>${fmtBani(r.earned)}</strong></td>
+      </tr>
+    `).join('') : '<tr><td colspan="6" class="empty">Nicio linie.</td></tr>';
 
     tfoot.innerHTML = `
       <tr class="total-row">
-        <td colspan="3">Total</td>
+        <td colspan="3">Total (brut)</td>
         <td>${totalQty}</td>
         <td></td>
-        <td>${fmt(total)} RON</td>
+        <td>${fmtBani(totalGross)} RON</td>
       </tr>
     `;
+
+    // One row per submission, with Delete
+    document.getElementById('payroll-subs-body').innerHTML = payrollSubs.map(r => `
+      <tr>
+        <td><strong>${esc(r.employee)}</strong></td>
+        <td>${esc(fmtDate(r.date))}</td>
+        <td class="num">${r.units}</td>
+        <td class="num">${fmtBani(r.gross)}</td>
+        <td class="num">${r.excused || '-'}</td>
+        <td class="num ${r.net < 0 ? 'negative' : ''}">${fmtBani(r.net)}</td>
+        <td>${esc(fmtDateTime(r.submittedAt))}</td>
+        <td><button class="btn btn-danger btn-sm" data-action="delete-submission" data-id="${esc(r.id)}">Șterge</button></td>
+      </tr>
+    `).join('');
 
     summary.style.display = 'grid';
     summary.innerHTML = `
       <div class="summary-card">
-        <div class="value">${uniqueEmployees}</div>
-        <div class="label">Employees</div>
-      </div>
-      <div class="summary-card">
-        <div class="value">${payrollData.length}</div>
-        <div class="label">Line Items</div>
+        <div class="value">${payrollByEmp.length}</div>
+        <div class="label">Angajați</div>
       </div>
       <div class="summary-card">
         <div class="value">${totalQty}</div>
-        <div class="label">Total Units</div>
+        <div class="label">Total bucăți</div>
       </div>
       <div class="summary-card">
-        <div class="value">${fmt(total)}</div>
-        <div class="label">Total Earned (RON)</div>
+        <div class="value">${fmtBani(totalGross)}</div>
+        <div class="label">Brut (RON)</div>
+      </div>
+      <div class="summary-card">
+        <div class="value">${fmtBani(totalNet)}</div>
+        <div class="label">Net după rețineri (RON)</div>
       </div>
     `;
   }
 
+  async function deleteSubmission(sub) {
+    if (!sub) return;
+    if (!confirm(`Ștergi înregistrarea pentru ${sub.employee} din ${fmtDate(sub.date)}?\n\nAcțiunea nu poate fi anulată. După ștergere, ziua poate fi introdusă din nou din aplicație.`)) return;
+    const { data, error } = await db.from('submissions').delete().eq('id', sub.id).select('id');
+    if (error || !data?.length) {
+      alert('Înregistrarea nu a putut fi ștearsă: ' + (error ? explain(error) : NOT_CHANGED));
+      return;
+    }
+    loadPayroll();
+  }
+
+  // ── CSV ───────────────────────────────────────────────────────────────────
+  // Made for Excel with Romanian settings: ";" between columns, "," as the
+  // decimal sign, dates as DD.MM.YYYY, and a UTF-8 marker so ă/ș/ț survive.
+  function csvText(v) {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;   // never let a name run as a formula
+    return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function csvMoney(bani) { return fmtBani(bani).replace('.', ','); }
+  function csvNumber(n)   { return String(n).replace('.', ','); }
+  function csvDate(d)     { return d ? d.split('T')[0].split('-').reverse().join('.') : ''; }
+
+  function buildCSV(view) {
+    let headers, rows, filename;
+    if (view === 'employee') {
+      headers = ['Angajat','Firmă','Zile','Bucăți','Brut (RON)','Ore învoite','Reținere (RON)','Net (RON)'];
+      rows = payrollByEmp.map(r => [
+        csvText(r.employee), csvText(r.company), r.days, r.units, csvMoney(r.gross), r.excused, csvMoney(r.deduction), csvMoney(r.net)
+      ]);
+      filename = 'salarizare_pe_angajat.csv';
+    } else if (view === 'detail') {
+      headers = ['Angajat','Firmă','Data lucrată','Articol','Cantitate','Tarif (RON)','Câștig (RON)'];
+      rows = payrollLines.map(r => [
+        csvText(r.employee), csvText(r.company), csvDate(r.date), csvText(r.item), r.quantity, csvNumber(r.rate), csvMoney(r.earned)
+      ]);
+      filename = 'salarizare_detaliat.csv';
+    } else {
+      headers = ['Angajat','Firmă','Data lucrată','Bucăți','Brut (RON)','Ore învoite','Net (RON)','Introdus la'];
+      rows = payrollSubs.map(r => [
+        csvText(r.employee), csvText(r.company), csvDate(r.date), r.units, csvMoney(r.gross), r.excused, csvMoney(r.net), csvText(fmtDateTime(r.submittedAt))
+      ]);
+      filename = 'inregistrari.csv';
+    }
+    const text = [headers.map(csvText), ...rows].map(r => r.join(';')).join('\r\n');
+    return { filename, text, rowCount: rows.length };
+  }
+
   function exportCSV() {
-    if (!payrollData.length) { alert('No data to export.'); return; }
+    const { filename, text, rowCount } = buildCSV(payrollView);
+    if (!rowCount) { alert('Nu există date de exportat.'); return; }
 
-    const headers = ['Employee','Company','Work Date','Item','Quantity','Rate (RON)','Earned (RON)'];
-    const rows = payrollData.map(r => [
-      r.employee, r.company, r.date, r.item, r.quantity, fmt(r.rate), fmt(r.earned)
-    ]);
-
-    const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
     a.href = url;
-    a.download = 'payroll_export.csv';
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -804,8 +1130,8 @@
     const now   = new Date();
     const from  = new Date(now.getFullYear(), now.getMonth(), 1);
     const to    = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    document.getElementById('payroll-from').value = from.toISOString().split('T')[0];
-    document.getElementById('payroll-to').value   = to.toISOString().split('T')[0];
+    document.getElementById('payroll-from').value = isoLocal(from);
+    document.getElementById('payroll-to').value   = isoLocal(to);
   }
 
   // ── Init ─────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/employee.dart';
 import '../services/employee_service.dart';
+import '../services/sync_service.dart';
 import 'date_selection_screen.dart';
 
 class EmployeeSelectionScreen extends StatefulWidget {
@@ -16,6 +17,7 @@ class _EmployeeSelectionScreenState extends State<EmployeeSelectionScreen> {
   List<Employee> _employees = [];
   List<Employee> _filtered = [];
   bool _loading = true;
+  String _query = '';
 
   @override
   void initState() {
@@ -24,15 +26,29 @@ class _EmployeeSelectionScreenState extends State<EmployeeSelectionScreen> {
   }
 
   Future<void> _loadEmployees() async {
-    final employees = await _service.getEmployees();
+    var employees = await _service.getEmployees();
+    // Nothing saved on the tablet yet (first run): try to download once.
+    if (employees.isEmpty) {
+      final result = await SyncService.sync(refreshLists: true);
+      if (result.status == SyncStatus.ok) {
+        employees = await _service.getEmployees();
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _employees = employees;
-      _filtered = employees;
       _loading = false;
     });
+    _onSearch(_query);
+  }
+
+  Future<void> _retry() async {
+    setState(() => _loading = true);
+    await _loadEmployees();
   }
 
   void _onSearch(String query) {
+    _query = query;
     setState(() {
       _filtered = _employees
           .where((e) =>
@@ -46,7 +62,7 @@ class _EmployeeSelectionScreenState extends State<EmployeeSelectionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Select Employee'),
+        title: const Text('Alege angajatul'),
         backgroundColor: Colors.blue,
         foregroundColor: Colors.white,
       ),
@@ -57,7 +73,7 @@ class _EmployeeSelectionScreenState extends State<EmployeeSelectionScreen> {
             child: TextField(
               onChanged: _onSearch,
               decoration: InputDecoration(
-                hintText: 'Search by name or company...',
+                hintText: 'Caută după nume sau firmă...',
                 prefixIcon: const Icon(Icons.search),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -68,6 +84,8 @@ class _EmployeeSelectionScreenState extends State<EmployeeSelectionScreen> {
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
+                : _employees.isEmpty
+                ? _buildNoData()
                 : LayoutBuilder(
                     builder: (context, constraints) {
                         const buttonWidth = 160.0;
@@ -119,6 +137,34 @@ class _EmployeeSelectionScreenState extends State<EmployeeSelectionScreen> {
                 ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildNoData() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.cloud_off, size: 48, color: Colors.grey[500]),
+            const SizedBox(height: 16),
+            const Text(
+              'Nu există încă angajați salvați pe acest dispozitiv.\n'
+              'Conectează-te la internet, verifică pe ecranul principal că '
+              'ești autentificat, apoi reîncearcă.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _retry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reîncearcă'),
+            ),
+          ],
+        ),
       ),
     );
   }

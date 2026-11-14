@@ -1,49 +1,36 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:sqflite/sqflite.dart';
 import '../models/items.dart';
+import 'local_db.dart';
 
-class ItemService{
-    final _client = Supabase.instance.client;
+/// Reads items from the device's local copy (see SyncService).
+class ItemService {
+  Future<List<Item>> getAllItems() async {
+    final db = await LocalDb.instance;
+    final rows = await db.query('items', orderBy: 'name COLLATE NOCASE');
+    return rows.map((e) => Item.fromJson(e)).toList();
+  }
 
-    Future<List<Item>> getItemsForEmployee(String employeeId) async {
-        final response = await _client
-            .from('employee_items')
-            .select('item_id, items(*)')
-            .eq('employee_id', employeeId);
+  Future<Set<String>> getItemIdsForEmployee(String employeeId) async {
+    final db = await LocalDb.instance;
+    final rows = await db.query('employee_items',
+        columns: ['item_id'],
+        where: 'employee_id = ?',
+        whereArgs: [employeeId]);
+    return rows.map((r) => r['item_id'] as String).toSet();
+  }
 
-        final items = (response as List)
-            .map((e) => Item.fromJson(e['items']))
-            .toList();
-
-        items.sort((a, b) => a.name.compareTo(b.name));
-
-        return items;
-    }
-
-    Future<List<Item>> getAllItems() async {
-        final response = await _client
-            .from('items')
-            .select()
-            .eq('active', true)
-            .order('name');
-
-        return (response as List)
-            .map((e) => Item.fromJson(e))
-            .toList();
-    }
-
-    Future<void> syncEmployeeItems(String employeeId, List<String> itemIds) async {
-    await _client
-        .from('employee_items')
-        .delete()
-        .eq('employee_id', employeeId);
-
-    if (itemIds.isEmpty) return;
-
-    await _client.from('employee_items').insert(
-        itemIds.map((id) => {
-        'employee_id': employeeId,
-        'item_id': id,
-        }).toList(),
-    );
-    }
+  /// Remembers the employee's usual items on the device and marks them for
+  /// upload on the next sync.
+  Future<void> saveEmployeeItems(String employeeId, List<String> itemIds) async {
+    final db = await LocalDb.instance;
+    await db.transaction((txn) async {
+      await txn.delete('employee_items',
+          where: 'employee_id = ?', whereArgs: [employeeId]);
+      for (final id in itemIds) {
+        await txn.insert('employee_items', {'employee_id': employeeId, 'item_id': id});
+      }
+      await txn.insert('employee_items_dirty', {'employee_id': employeeId},
+          conflictAlgorithm: ConflictAlgorithm.ignore);
+    });
+  }
 }
