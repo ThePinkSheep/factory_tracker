@@ -7,6 +7,7 @@ import 'package:factory_tracker/models/items.dart';
 import 'package:factory_tracker/ro.dart';
 import 'package:factory_tracker/screens/date_selection_screen.dart';
 import 'package:factory_tracker/screens/excused_hours_screen.dart';
+import 'package:factory_tracker/screens/review_screen.dart';
 import 'package:factory_tracker/screens/quantity_entry_screen.dart';
 import 'package:factory_tracker/services/local_db.dart';
 import 'package:factory_tracker/services/submission_service.dart';
@@ -91,11 +92,50 @@ void main() {
           reason: '$label must be above the Continue button');
     }
 
-    // Choosing hours shows the deduction without overflowing the screen.
+    // CM sits above the hour buttons.
+    expect(tester.getTopLeft(find.text('CM – concediu medical')).dy,
+        lessThan(tester.getTopLeft(find.text('Niciuna')).dy));
+
+    // No deduction is shown any more.
     await tester.tap(find.text('8h'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Reținere: 8 h'), findsOneWidget);
+    expect(find.textContaining('Reținere'), findsNothing);
+    expect(find.textContaining('RON'), findsNothing);
+
+    // CM shows its note, without overflowing the screen.
+    await tester.tap(find.text('CM – concediu medical'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('nu a fost la lucru'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('CM goes straight to review, with no items and no total',
+      (tester) async {
+    await tester.pumpWidget(romanianApp(ExcusedHoursScreen(
+        employee: Employee(id: 'e', name: 'Ana', company: 'Marecom'),
+        date: DateTime(2026, 11, 14))));
+    await tester.tap(find.text('CM – concediu medical'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continuă'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReviewScreen), findsOneWidget);
+    expect(find.byType(QuantityEntryScreen), findsNothing);
+    expect(find.text('Concediu medical (CM)'), findsOneWidget);
+    expect(find.text('Total'), findsNothing);
+  });
+
+  testWidgets('review notes excused hours without deducting anything',
+      (tester) async {
+    final item = Item(id: 'a', name: 'Clape', rate: 1.25, averagePerDay: 300);
+    await tester.pumpWidget(romanianApp(ReviewScreen(
+        employee: Employee(id: 'e', name: 'Ana', company: 'Marecom'),
+        date: DateTime(2026, 11, 14),
+        quantities: const {'a': 100},
+        items: [item],
+        excusedHours: 3)));
+    expect(find.textContaining('Ore învoite: 3h'), findsOneWidget);
+    expect(find.text('125.00 RON'), findsNWidgets(2)); // the line and the total
   });
 
   test('work dates are stored as YYYY-MM-DD in local time', () {

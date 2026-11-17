@@ -10,6 +10,7 @@ class ReviewScreen extends StatefulWidget {
   final Map<String, int> quantities;
   final List<Item> items;
   final int excusedHours;
+  final bool medicalLeave;
 
   const ReviewScreen({
     super.key,
@@ -18,6 +19,7 @@ class ReviewScreen extends StatefulWidget {
     required this.quantities,
     required this.items,
     required this.excusedHours,
+    this.medicalLeave = false,
   });
 
   @override
@@ -46,6 +48,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         workDate: widget.date,
         excusedHours: widget.excusedHours,
         quantities: widget.quantities,
+        medicalLeave: widget.medicalLeave,
       );
     } catch (e) {
       if (!mounted) return;
@@ -75,12 +78,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final submittedItems = widget.items
         .where((i) => widget.quantities.containsKey(i.id))
         .toList();
-    final deduction = widget.excusedHours * 20.0;
-    final gross = submittedItems.fold(
+    final total = submittedItems.fold(
       0.0,
       (sum, item) => sum + widget.quantities[item.id]! * item.rate,
     );
-    final total = gross - deduction;
 
     return Scaffold(
       appBar: AppBar(
@@ -122,10 +123,40 @@ class _ReviewScreenState extends State<ReviewScreen> {
           Expanded(
             child: submittedItems.isEmpty
                 ? Center(
-                    child: Text(
-                      'Nicio bucată lucrată în această zi.',
-                      style: TextStyle(fontSize: 16, color: Colors.grey[600]),
-                    ),
+                    child: widget.medicalLeave
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.local_hospital_outlined,
+                                size: 48,
+                                color: Colors.red[300],
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Concediu medical (CM)',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Angajatul nu a fost la lucru.',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          )
+                        : Text(
+                            'Nicio bucată lucrată în această zi.',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: Colors.grey[600],
+                            ),
+                          ),
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
@@ -164,63 +195,38 @@ class _ReviewScreenState extends State<ReviewScreen> {
                     },
                   ),
           ),
+          // Excused hours are only noted; nothing is deducted.
           if (widget.excusedHours > 0)
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               color: Colors.orange.shade50,
+              child: Text(
+                'Ore învoite: ${widget.excusedHours}h (angajatul nu a fost la lucru)',
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          if (!widget.medicalLeave)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              color: Colors.grey.shade100,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Ore învoite (${widget.excusedHours}h × 20 RON)',
-                    style: const TextStyle(fontSize: 15),
+                  const Text(
+                    'Total',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   Text(
-                    '- ${widget.excusedHours * 20} RON',
-                    style: const TextStyle(fontSize: 15, color: Colors.orange),
+                    '${total.toStringAsFixed(2)} RON',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ],
               ),
             ),
-          // Total
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: Colors.grey.shade100,
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Brut', style: TextStyle(fontSize: 15)),
-                    Text(
-                      '${gross.toStringAsFixed(2)} RON',
-                      style: const TextStyle(fontSize: 15),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Total',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      '${total.toStringAsFixed(2)} RON',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
 
           // Buttons
           SafeArea(

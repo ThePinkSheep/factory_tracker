@@ -27,12 +27,16 @@ class SubmissionService {
     required String workDate,
     required Map<String, int> quantities,
     required int excusedHours,
+    bool medicalLeave = false,
   }) async {
     await _client.rpc('create_submission', params: {
       'p_id': id,
       'p_employee_id': employeeId,
       'p_work_date': workDate,
       'p_excused_hours': excusedHours,
+      // Only sent when true, so a CM-free upload also works against a
+      // database that has not had step 4 yet.
+      if (medicalLeave) 'p_medical_leave': true,
       'p_lines': quantities.entries
           .map((e) => {'item_id': e.key, 'quantity': e.value})
           .toList(),

@@ -13,6 +13,9 @@ import 'submission_service.dart';
 ///                          phone and still need uploading
 ///   submitted_days         employee + day pairs that already have a
 ///                          submission on the server (recent days only)
+///   work_days              days the factory works (from the calendar)
+///   work_days_dirty        months (YYYY-MM) changed on the phone and not
+///                          uploaded yet
 ///   meta                   key/value, e.g. last successful sync time
 class LocalDb {
   static Future<Database>? _db;
@@ -29,7 +32,7 @@ class LocalDb {
     final path = join(await getDatabasesPath(), 'queue.db');
     return openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE queue (
@@ -40,11 +43,13 @@ class LocalDb {
             excused_hours INTEGER NOT NULL DEFAULT 0,
             quantities TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            last_error TEXT
+            last_error TEXT,
+            medical_leave INTEGER NOT NULL DEFAULT 0
           )
         ''');
         await _createCacheTables(db);
         await _createSubmittedDays(db);
+        await _createWorkDays(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -62,6 +67,11 @@ class LocalDb {
         }
         if (oldVersion < 4) {
           await _createSubmittedDays(db);
+        }
+        if (oldVersion < 5) {
+          await db.execute(
+              'ALTER TABLE queue ADD COLUMN medical_leave INTEGER NOT NULL DEFAULT 0');
+          await _createWorkDays(db);
         }
       },
     );
@@ -111,6 +121,11 @@ class LocalDb {
         PRIMARY KEY (employee_id, work_date)
       )
     ''');
+  }
+
+  static Future<void> _createWorkDays(Database db) async {
+    await db.execute('CREATE TABLE work_days (day TEXT PRIMARY KEY)');
+    await db.execute('CREATE TABLE work_days_dirty (month TEXT PRIMARY KEY)');
   }
 
   static Future<String?> getMeta(String key) async {

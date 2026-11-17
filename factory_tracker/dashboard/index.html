@@ -422,16 +422,15 @@
             <tr>
               <th>Angajat</th>
               <th>Firmă</th>
-              <th class="num">Zile</th>
-              <th class="num">Bucăți</th>
-              <th class="num">Brut (RON)</th>
+              <th class="num">Zile lucrate</th>
+              <th class="num">Zile CM</th>
               <th class="num">Ore învoite</th>
-              <th class="num">Reținere (RON)</th>
-              <th class="num">Net (RON)</th>
+              <th class="num">Bucăți</th>
+              <th class="num">Total (RON)</th>
             </tr>
           </thead>
           <tbody id="payroll-employee-body">
-            <tr><td colspan="8" class="empty">Alege filtrele și apasă „Caută”.</td></tr>
+            <tr><td colspan="7" class="empty">Alege filtrele și apasă „Caută”.</td></tr>
           </tbody>
           <tfoot id="payroll-employee-foot"></tfoot>
         </table>
@@ -459,10 +458,10 @@
             <tr>
               <th>Angajat</th>
               <th>Data lucrată</th>
+              <th>Tip</th>
               <th class="num">Bucăți</th>
-              <th class="num">Brut (RON)</th>
+              <th class="num">Total (RON)</th>
               <th class="num">Ore învoite</th>
-              <th class="num">Net (RON)</th>
               <th>Introdus la</th>
               <th>Acțiuni</th>
             </tr>
@@ -546,7 +545,7 @@
   const { createClient } = supabase;
   const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  const EXCUSED_HOUR_RATE = 20; // RON, fixed for all employees
+  // Excused hours and medical leave (CM) are only noted: nothing is deducted.
   const NOT_CHANGED = 'nu s-a modificat nimic (contul nu are voie sau rândul nu mai există)';
 
   // ── Helpers ──────────────────────────────────────────────────────────────
@@ -648,6 +647,7 @@
   let payrollByEmp = [];   // one row per employee
   let payrollSubs  = [];   // one row per submission
   let payrollView  = 'employee';
+  let workDayCount = 0;    // work days in the chosen period (from the app's calendar)
 
   // ── Tabs ──────────────────────────────────────────────────────────────────
   function switchTab(name) {
@@ -852,7 +852,7 @@
     const rows = [];
     for (;;) {
       let query = db.from('submissions').select(`
-        id, work_date, excused_hours, submitted_at, employee_id,
+        id, work_date, excused_hours, medical_leave, submitted_at, employee_id,
         employees ( name, company ),
         submission_lines ( quantity, rate, items ( name ) )
       `);
@@ -870,23 +870,36 @@
     }
   }
 
+  // Number of work days (chosen in the app's calendar) between from and to.
+  async function countWorkDays(from, to) {
+    let query = db.from('work_days').select('day', { count: 'exact', head: true });
+    if (from) query = query.gte('day', from);
+    if (to)   query = query.lte('day', to);
+    const { count, error } = await query;
+    if (error) throw error;
+    return count || 0;
+  }
+
   async function loadPayroll() {
     const employeeId = document.getElementById('payroll-employee').value;
     const from       = document.getElementById('payroll-from').value;
     const to         = document.getElementById('payroll-to').value;
 
-    setRows('payroll-employee-body', 8, 'loading', 'Se încarcă...');
+    setRows('payroll-employee-body', 7, 'loading', 'Se încarcă...');
     setRows('payroll-body', 6, 'loading', 'Se încarcă...');
     setRows('payroll-subs-body', 8, 'loading', 'Se încarcă...');
 
     let data;
     try {
-      data = await fetchSubmissions(employeeId, from, to);
+      [data, workDayCount] = await Promise.all([
+        fetchSubmissions(employeeId, from, to),
+        countWorkDays(from, to),
+      ]);
     } catch (error) {
       console.error(error);
       payrollLines = []; payrollByEmp = []; payrollSubs = [];
       const msg = 'Datele nu au putut fi încărcate: ' + explain(error);
-      setRows('payroll-employee-body', 8, 'empty', msg);
+      setRows('payroll-employee-body', 7, 'empty', msg);
       setRows('payroll-body', 6, 'empty', msg);
       setRows('payroll-subs-body', 8, 'empty', msg);
       document.getElementById('payroll-employee-foot').innerHTML = '';
@@ -903,11 +916,12 @@
       const name    = sub.employees?.name || '-';
       const company = sub.employees?.company || '';
       const excused = sub.excused_hours || 0;
+      const medical = !!sub.medical_leave;
       if (!byEmp.has(sub.employee_id)) {
-        byEmp.set(sub.employee_id, { employee: name, company, days: new Set(), units: 0, gross: 0, excused: 0 });
+        byEmp.set(sub.employee_id, { employee: name, company, days: new Set(), cmDays: new Set(), units: 0, gross: 0, excused: 0 });
       }
       const agg = byEmp.get(sub.employee_id);
-      agg.days.add(sub.work_date);
+      (medical ? agg.cmDays : agg.days).add(sub.work_date);
       agg.excused += excused;
 
       let units = 0, gross = 0;
@@ -938,16 +952,13 @@
         units,
         gross,
         excused,
-        net: gross - toBani(excused * EXCUSED_HOUR_RATE),
+        medical,
         submittedAt: sub.submitted_at,
       });
     });
 
     payrollByEmp = [...byEmp.values()]
-      .map(a => {
-        const deduction = toBani(a.excused * EXCUSED_HOUR_RATE);
-        return { ...a, days: a.days.size, deduction, net: a.gross - deduction };
-      })
+      .map(a => ({ ...a, days: a.days.size, cmDays: a.cmDays.size }))
       .sort((a, b) => a.employee.localeCompare(b.employee, 'ro'));
 
     renderPayroll();
@@ -966,14 +977,40 @@
     const tfoot   = document.getElementById('payroll-foot');
     const summary = document.getElementById('payroll-summary');
 
+    const totalQty   = payrollByEmp.reduce((s, r) => s + r.units, 0);
+    const totalGross = payrollByEmp.reduce((s, r) => s + r.gross, 0);
+    const totalDays  = payrollByEmp.reduce((s, r) => s + r.days, 0);
+    const totalCm    = payrollByEmp.reduce((s, r) => s + r.cmDays, 0);
+    const totalExc   = payrollByEmp.reduce((s, r) => s + r.excused, 0);
+
+    // The work-day count is shown even when there are no submissions yet.
+    summary.style.display = 'grid';
+    summary.innerHTML = `
+      <div class="summary-card">
+        <div class="value">${workDayCount}</div>
+        <div class="label">${workDayCount ? 'Zile lucrătoare în perioadă' : 'Zile lucrătoare (nesetate în aplicație)'}</div>
+      </div>
+      <div class="summary-card">
+        <div class="value">${payrollByEmp.length}</div>
+        <div class="label">Angajați</div>
+      </div>
+      <div class="summary-card">
+        <div class="value">${totalQty}</div>
+        <div class="label">Total bucăți</div>
+      </div>
+      <div class="summary-card">
+        <div class="value">${fmtBani(totalGross)}</div>
+        <div class="label">Total (RON)</div>
+      </div>
+    `;
+
     if (!payrollSubs.length) {
       const msg = 'Nicio înregistrare pentru filtrele alese.';
-      setRows('payroll-employee-body', 8, 'empty', msg);
+      setRows('payroll-employee-body', 7, 'empty', msg);
       setRows('payroll-body', 6, 'empty', msg);
       setRows('payroll-subs-body', 8, 'empty', msg);
       efoot.innerHTML = '';
       tfoot.innerHTML = '';
-      summary.style.display = 'none';
       return;
     }
 
@@ -983,28 +1020,21 @@
         <td><strong>${esc(r.employee)}</strong></td>
         <td>${esc(r.company || '-')}</td>
         <td class="num">${r.days}</td>
+        <td class="num">${r.cmDays || '-'}</td>
+        <td class="num">${r.excused ? r.excused + 'h' : '-'}</td>
         <td class="num">${r.units}</td>
-        <td class="num">${fmtBani(r.gross)}</td>
-        <td class="num">${r.excused || '-'}</td>
-        <td class="num">${r.deduction ? '-' + fmtBani(r.deduction) : '-'}</td>
-        <td class="num ${r.net < 0 ? 'negative' : ''}"><strong>${fmtBani(r.net)}</strong></td>
+        <td class="num"><strong>${fmtBani(r.gross)}</strong></td>
       </tr>
     `).join('');
 
-    const totalQty   = payrollByEmp.reduce((s, r) => s + r.units, 0);
-    const totalGross = payrollByEmp.reduce((s, r) => s + r.gross, 0);
-    const totalExc   = payrollByEmp.reduce((s, r) => s + r.excused, 0);
-    const totalDed   = payrollByEmp.reduce((s, r) => s + r.deduction, 0);
-    const totalNet   = totalGross - totalDed;
-
     efoot.innerHTML = `
       <tr class="total-row">
-        <td colspan="3">Total</td>
+        <td colspan="2">Total</td>
+        <td class="num">${totalDays}</td>
+        <td class="num">${totalCm}</td>
+        <td class="num">${totalExc}h</td>
         <td class="num">${totalQty}</td>
-        <td class="num">${fmtBani(totalGross)}</td>
-        <td class="num">${totalExc}</td>
-        <td class="num">-${fmtBani(totalDed)}</td>
-        <td class="num">${fmtBani(totalNet)} RON</td>
+        <td class="num">${fmtBani(totalGross)} RON</td>
       </tr>
     `;
 
@@ -1022,7 +1052,7 @@
 
     tfoot.innerHTML = `
       <tr class="total-row">
-        <td colspan="3">Total (brut)</td>
+        <td colspan="3">Total</td>
         <td>${totalQty}</td>
         <td></td>
         <td>${fmtBani(totalGross)} RON</td>
@@ -1034,34 +1064,15 @@
       <tr>
         <td><strong>${esc(r.employee)}</strong></td>
         <td>${esc(fmtDate(r.date))}</td>
-        <td class="num">${r.units}</td>
-        <td class="num">${fmtBani(r.gross)}</td>
-        <td class="num">${r.excused || '-'}</td>
-        <td class="num ${r.net < 0 ? 'negative' : ''}">${fmtBani(r.net)}</td>
+        <td>${r.medical ? '<span class="badge badge-inactive">CM</span>' : 'Lucru'}</td>
+        <td class="num">${r.medical ? '-' : r.units}</td>
+        <td class="num">${r.medical ? '-' : fmtBani(r.gross)}</td>
+        <td class="num">${r.excused ? r.excused + 'h' : '-'}</td>
         <td>${esc(fmtDateTime(r.submittedAt))}</td>
         <td><button class="btn btn-danger btn-sm" data-action="delete-submission" data-id="${esc(r.id)}">Șterge</button></td>
       </tr>
     `).join('');
 
-    summary.style.display = 'grid';
-    summary.innerHTML = `
-      <div class="summary-card">
-        <div class="value">${payrollByEmp.length}</div>
-        <div class="label">Angajați</div>
-      </div>
-      <div class="summary-card">
-        <div class="value">${totalQty}</div>
-        <div class="label">Total bucăți</div>
-      </div>
-      <div class="summary-card">
-        <div class="value">${fmtBani(totalGross)}</div>
-        <div class="label">Brut (RON)</div>
-      </div>
-      <div class="summary-card">
-        <div class="value">${fmtBani(totalNet)}</div>
-        <div class="label">Net după rețineri (RON)</div>
-      </div>
-    `;
   }
 
   async function deleteSubmission(sub) {
@@ -1090,9 +1101,9 @@
   function buildCSV(view) {
     let headers, rows, filename;
     if (view === 'employee') {
-      headers = ['Angajat','Firmă','Zile','Bucăți','Brut (RON)','Ore învoite','Reținere (RON)','Net (RON)'];
+      headers = ['Angajat','Firmă','Zile lucrate','Zile CM','Ore învoite','Bucăți','Total (RON)'];
       rows = payrollByEmp.map(r => [
-        csvText(r.employee), csvText(r.company), r.days, r.units, csvMoney(r.gross), r.excused, csvMoney(r.deduction), csvMoney(r.net)
+        csvText(r.employee), csvText(r.company), r.days, r.cmDays, r.excused, r.units, csvMoney(r.gross)
       ]);
       filename = 'salarizare_pe_angajat.csv';
     } else if (view === 'detail') {
@@ -1102,9 +1113,9 @@
       ]);
       filename = 'salarizare_detaliat.csv';
     } else {
-      headers = ['Angajat','Firmă','Data lucrată','Bucăți','Brut (RON)','Ore învoite','Net (RON)','Introdus la'];
+      headers = ['Angajat','Firmă','Data lucrată','Tip','Bucăți','Total (RON)','Ore învoite','Introdus la'];
       rows = payrollSubs.map(r => [
-        csvText(r.employee), csvText(r.company), csvDate(r.date), r.units, csvMoney(r.gross), r.excused, csvMoney(r.net), csvText(fmtDateTime(r.submittedAt))
+        csvText(r.employee), csvText(r.company), csvDate(r.date), r.medical ? 'CM' : 'Lucru', r.units, csvMoney(r.gross), r.excused, csvText(fmtDateTime(r.submittedAt))
       ]);
       filename = 'inregistrari.csv';
     }

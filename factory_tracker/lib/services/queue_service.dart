@@ -11,6 +11,7 @@ class PendingSubmission {
   final String? employeeName;
   final String workDate; // YYYY-MM-DD
   final int excusedHours;
+  final bool medicalLeave;
   final Map<String, int> quantities;
 
   /// Why the server refused it, or null if it simply hasn't gone up yet.
@@ -22,6 +23,7 @@ class PendingSubmission {
     required this.employeeName,
     required this.workDate,
     required this.excusedHours,
+    required this.medicalLeave,
     required this.quantities,
     required this.error,
   });
@@ -37,6 +39,7 @@ class QueueService {
     required DateTime workDate,
     required int excusedHours,
     required Map<String, int> quantities,
+    bool medicalLeave = false,
   }) async {
     final db = await LocalDb.instance;
     await db.insert('queue', {
@@ -44,6 +47,7 @@ class QueueService {
       'employee_id': employeeId,
       'work_date': LocalDb.isoDay(workDate),
       'excused_hours': excusedHours,
+      'medical_leave': medicalLeave ? 1 : 0,
       'quantities': jsonEncode(quantities),
       'created_at': DateTime.now().toIso8601String(),
     });
@@ -89,6 +93,7 @@ class QueueService {
               employeeName: r['employee_name'] as String?,
               workDate: r['work_date'] as String,
               excusedHours: r['excused_hours'] as int,
+              medicalLeave: r['medical_leave'] == 1,
               quantities: _decode(r['quantities'] as String),
               error: r['last_error'] as String?,
             ))
@@ -121,6 +126,7 @@ class QueueService {
           employeeId: employeeId,
           workDate: workDate,
           excusedHours: row['excused_hours'] as int,
+          medicalLeave: row['medical_leave'] == 1,
           quantities: _decode(row['quantities'] as String),
         );
       } on PostgrestException catch (e) {

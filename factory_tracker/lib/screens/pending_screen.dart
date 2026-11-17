@@ -84,10 +84,13 @@ class _PendingScreenState extends State<PendingScreen> {
 
   Widget _buildEntry(PendingSubmission entry) {
     final refused = entry.error != null;
-    final details = StringBuffer()
-      ..write(_formatDay(entry.workDate))
-      ..write('  •  ${roCount(entry.quantities.length, 'articol', 'articole')}, '
+    final details = StringBuffer()..write(_formatDay(entry.workDate));
+    if (entry.medicalLeave) {
+      details.write('  •  concediu medical (CM)');
+    } else {
+      details.write('  •  ${roCount(entry.quantities.length, 'articol', 'articole')}, '
           '${roCount(entry.totalUnits, 'bucată', 'bucăți')}');
+    }
     if (entry.excusedHours > 0) {
       details.write('  •  învoire: ${entry.excusedHours}h');
     }

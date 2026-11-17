@@ -98,6 +98,7 @@ class SyncService {
     await AuthService().ensureSession();
     await QueueService().pushPending();
     await _pushEmployeeItems();
+    await _pushWorkDays();
 
     final now = DateTime.now();
     if (refreshLists ?? await _listsAreOld(now)) {
@@ -143,6 +144,34 @@ class SyncService {
     }
   }
 
+  /// Uploads each month whose work days changed on the phone: the server's
+  /// days for that month are replaced by the phone's.
+  static Future<void> _pushWorkDays() async {
+    final db = await LocalDb.instance;
+    final dirty = await db.query('work_days_dirty');
+
+    for (final row in dirty) {
+      final month = row['month'] as String; // YYYY-MM
+      final parts = month.split('-');
+      final first = DateTime(int.parse(parts[0]), int.parse(parts[1]), 1);
+      final last = DateTime(first.year, first.month + 1, 0);
+      final local = await db.query('work_days',
+          where: 'day LIKE ?', whereArgs: ['$month-%']);
+
+      await _client
+          .from('work_days')
+          .delete()
+          .gte('day', LocalDb.isoDay(first))
+          .lte('day', LocalDb.isoDay(last));
+      if (local.isNotEmpty) {
+        await _client
+            .from('work_days')
+            .insert(local.map((r) => {'day': r['day']}).toList());
+      }
+      await db.delete('work_days_dirty', where: 'month = ?', whereArgs: [month]);
+    }
+  }
+
   static Future<void> _pull() async {
     final since = LocalDb.isoDay(DateTime.now().subtract(_knownDaysWindow));
 
@@ -155,6 +184,10 @@ class SyncService {
         where: (q) => q.eq('active', true));
     final employeeItems = await _fetchAll(
         'employee_items', 'employee_id, item_id', ['employee_id', 'item_id']);
+    // Work days from the start of last year on: enough for the calendar.
+    final workDaysSince = '${DateTime.now().year - 1}-01-01';
+    final workDays = await _fetchAll('work_days', 'day', ['day'],
+        where: (q) => q.gte('day', workDaysSince));
     final submittedDays = await _fetchAll(
         'submissions', 'employee_id, work_date', ['work_date', 'employee_id'],
         where: (q) => q.gte('work_date', since));
@@ -191,6 +224,17 @@ class SyncService {
       }
       await txn.delete('submitted_days', where: 'work_date >= ?', whereArgs: [since]);
 
+      // Months edited on the phone after this sync started keep their days.
+      final dirtyMonths = (await txn.query('work_days_dirty'))
+          .map((r) => r['month'] as String)
+          .toSet();
+      final keptDays = (await txn.query('work_days',
+              where: 'day >= ?', whereArgs: [workDaysSince]))
+          .map((r) => r['day'] as String)
+          .where((d) => dirtyMonths.contains(d.substring(0, 7)))
+          .toSet();
+      await txn.delete('work_days', where: 'day >= ?', whereArgs: [workDaysSince]);
+
       final batch = txn.batch();
       for (final e in employees) {
         batch.insert('employees', {
@@ -213,6 +257,16 @@ class SyncService {
           'employee_id': ei['employee_id'],
           'item_id': ei['item_id'],
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      for (final d in keptDays) {
+        batch.insert('work_days', {'day': d},
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      for (final w in workDays) {
+        final day = w['day'] as String;
+        if (dirtyMonths.contains(day.substring(0, 7))) continue;
+        batch.insert('work_days', {'day': day},
+            conflictAlgorithm: ConflictAlgorithm.ignore);
       }
       for (final d in submittedDays) {
         batch.insert('submitted_days', {

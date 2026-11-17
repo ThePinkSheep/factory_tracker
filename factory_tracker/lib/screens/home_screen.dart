@@ -6,6 +6,7 @@ import '../services/sync_service.dart';
 import 'employee_selection_screen.dart';
 import 'login_screen.dart';
 import 'pending_screen.dart';
+import 'work_days_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -230,6 +231,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     context,
                     MaterialPageRoute(
                         builder: (_) => const EmployeeSelectionScreen()),
+                  ).then((_) => _sync()),
+                ),
+                const SizedBox(height: 24),
+                _buildMenuButton(
+                  context,
+                  icon: Icons.calendar_month,
+                  label: 'Zile lucrătoare',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const WorkDaysScreen()),
                   ).then((_) => _sync()),
                 ),
                 const SizedBox(height: 24),
