@@ -50,20 +50,24 @@ class _ReviewScreenState extends State<ReviewScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _submitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Nu s-a putut salva pe acest dispozitiv: $e'),
-        backgroundColor: Colors.red,
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Nu s-a putut salva pe acest dispozitiv: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
       return;
     }
 
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     Navigator.popUntil(context, (route) => route.isFirst);
-    messenger.showSnackBar(const SnackBar(
-      content: Text('Înregistrarea a fost salvată.'),
-      backgroundColor: Colors.green,
-    ));
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Înregistrarea a fost salvată.'),
+        backgroundColor: Colors.green,
+      ),
+    );
   }
 
   @override
@@ -72,8 +76,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
         .where((i) => widget.quantities.containsKey(i.id))
         .toList();
     final deduction = widget.excusedHours * 20.0;
-    final gross = submittedItems.fold(0.0,
-        (sum, item) => sum + widget.quantities[item.id]! * item.rate);
+    final gross = submittedItems.fold(
+      0.0,
+      (sum, item) => sum + widget.quantities[item.id]! * item.rate,
+    );
     final total = gross - deduction;
 
     return Scaffold(
@@ -92,46 +98,71 @@ class _ReviewScreenState extends State<ReviewScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(widget.employee.name,
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold)),
-                Text(widget.employee.company,
-                    style: TextStyle(color: Colors.grey[600])),
+                Text(
+                  widget.employee.name,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  widget.employee.company,
+                  style: TextStyle(color: Colors.grey[600]),
+                ),
                 const SizedBox(height: 4),
-                Text('Data lucrată: ${_formatDate(widget.date)}',
-                    style: const TextStyle(fontSize: 16)),
+                Text(
+                  'Data lucrată: ${_formatDate(widget.date)}',
+                  style: const TextStyle(fontSize: 16),
+                ),
               ],
             ),
           ),
 
           // Items list
           Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: submittedItems.length,
-              separatorBuilder: (_, _) => const Divider(),
-              itemBuilder: (context, index) {
-                final item = submittedItems[index];
-                final quantity = widget.quantities[item.id]!;
-                final earned = quantity * item.rate;
-
-                return Row(
-                  children: [
-                    Expanded(
-                      child: Text(item.name,
-                          style: const TextStyle(fontSize: 16)),
+            child: submittedItems.isEmpty
+                ? Center(
+                    child: Text(
+                      'Nicio bucată lucrată în această zi.',
+                      style: TextStyle(fontSize: 16, color: Colors.grey[600]),
                     ),
-                    Text('x $quantity',
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w500)),
-                    const SizedBox(width: 16),
-                    Text('${earned.toStringAsFixed(2)} RON',
-                        style: TextStyle(
-                            fontSize: 16, color: Colors.grey[600])),
-                  ],
-                );
-              },
-            ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: submittedItems.length,
+                    separatorBuilder: (_, _) => const Divider(),
+                    itemBuilder: (context, index) {
+                      final item = submittedItems[index];
+                      final quantity = widget.quantities[item.id]!;
+                      final earned = quantity * item.rate;
+
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.name,
+                              style: const TextStyle(fontSize: 16),
+                            ),
+                          ),
+                          Text(
+                            'x $quantity',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Text(
+                            '${earned.toStringAsFixed(2)} RON',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
           ),
           if (widget.excusedHours > 0)
             Container(
@@ -140,11 +171,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Ore învoite (${widget.excusedHours}h × 20 RON)',
-                      style: const TextStyle(fontSize: 15)),
-                  Text('- ${widget.excusedHours * 20} RON',
-                      style: const TextStyle(
-                          fontSize: 15, color: Colors.orange)),
+                  Text(
+                    'Ore învoite (${widget.excusedHours}h × 20 RON)',
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                  Text(
+                    '- ${widget.excusedHours * 20} RON',
+                    style: const TextStyle(fontSize: 15, color: Colors.orange),
+                  ),
                 ],
               ),
             ),
@@ -158,25 +192,35 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('Brut', style: TextStyle(fontSize: 15)),
-                    Text('${gross.toStringAsFixed(2)} RON',
-                        style: const TextStyle(fontSize: 15)),
+                    Text(
+                      '${gross.toStringAsFixed(2)} RON',
+                      style: const TextStyle(fontSize: 15),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Total',
-                        style: TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold)),
-                    Text('${total.toStringAsFixed(2)} RON',
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold)),
+                    const Text(
+                      'Total',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      '${total.toStringAsFixed(2)} RON',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ],
                 ),
               ],
             ),
-          ),  
+          ),
 
           // Buttons
           SafeArea(
@@ -186,15 +230,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed:
-                          _submitting ? null : () => Navigator.pop(context),
+                      onPressed: _submitting
+                          ? null
+                          : () => Navigator.pop(context),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
-                      child: const Text('Înapoi',
-                          style: TextStyle(fontSize: 16)),
+                      child: const Text(
+                        'Înapoi',
+                        style: TextStyle(fontSize: 16),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -206,12 +254,15 @@ class _ReviewScreenState extends State<ReviewScreen> {
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       child: _submitting
                           ? const CircularProgressIndicator(color: Colors.white)
-                          : const Text('Confirmă',
-                              style: TextStyle(fontSize: 16)),
+                          : const Text(
+                              'Confirmă',
+                              style: TextStyle(fontSize: 16),
+                            ),
                     ),
                   ),
                 ],

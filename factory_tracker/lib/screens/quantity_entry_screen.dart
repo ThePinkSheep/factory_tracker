@@ -67,7 +67,8 @@ class _QuantityEntryScreenState extends State<QuantityEntryScreen> {
         if (value > 0) quantities[id] = value;
     }
 
-    if (quantities.isEmpty) {
+    // A day with excused hours can be saved without any items.
+    if (quantities.isEmpty && widget.excusedHours == 0) {
         ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Introdu cel puțin o cantitate.')),
         );
