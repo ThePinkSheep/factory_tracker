@@ -116,31 +116,76 @@ class SyncService {
 
   static SupabaseClient get _client => Supabase.instance.client;
 
+  /// Uploads one changed group of rows. The "changed" mark stays on while the
+  /// upload runs (so a download meanwhile keeps the phone's rows) and is
+  /// cleared afterwards only if the rows still match what was sent: a save
+  /// made during the upload leaves it marked for the next sync instead of
+  /// being lost. On an error the mark stays, unless [keepOnError] returns
+  /// false (the server refused the content), and then it is cleared the same
+  /// way, so the next download brings back the server's version.
+  static Future<void> _upload({
+    required String dirtyTable,
+    required String keyColumn,
+    required Object key,
+    required Future<List<Map<String, Object?>>> Function(DatabaseExecutor db) readLocal,
+    required Future<void> Function(List<Map<String, Object?>> local) send,
+    bool Function(Object error)? keepOnError,
+  }) async {
+    final db = await LocalDb.instance;
+    Set<String> rowSet(List<Map<String, Object?>> rows) =>
+        rows.map((r) => r.values.join('|')).toSet();
+
+    final local = await readLocal(db);
+    final sent = rowSet(local);
+
+    Future<void> clearIfUnchanged() => db.transaction((txn) async {
+          final now = rowSet(await readLocal(txn));
+          if (now.length == sent.length && now.containsAll(sent)) {
+            await txn.delete(dirtyTable, where: '$keyColumn = ?', whereArgs: [key]);
+          }
+        });
+
+    try {
+      await send(local);
+    } catch (e) {
+      if (keepOnError == null || keepOnError(e)) rethrow;
+      await clearIfUnchanged();
+      return;
+    }
+    await clearIfUnchanged();
+  }
+
   static Future<void> _pushEmployeeItems() async {
     final db = await LocalDb.instance;
     final dirty = await db.query('employee_items_dirty');
 
     for (final row in dirty) {
       final employeeId = row['employee_id'] as String;
-      final local = await db.query('employee_items',
-          columns: ['item_id'], where: 'employee_id = ?', whereArgs: [employeeId]);
-      try {
-        await _client.from('employee_items').delete().eq('employee_id', employeeId);
-        if (local.isNotEmpty) {
-          await _client.from('employee_items').insert(local
-              .map((r) => {'employee_id': employeeId, 'item_id': r['item_id']})
-              .toList());
-        }
-      } on PostgrestException catch (e) {
+      await _upload(
+        dirtyTable: 'employee_items_dirty',
+        keyColumn: 'employee_id',
+        key: employeeId,
+        readLocal: (d) => d.query('employee_items',
+            columns: ['item_id'], where: 'employee_id = ?', whereArgs: [employeeId]),
+        send: (local) async {
+          await _client.from('employee_items').delete().eq('employee_id', employeeId);
+          if (local.isNotEmpty) {
+            await _client.from('employee_items').insert(local
+                .map((r) => {'employee_id': employeeId, 'item_id': r['item_id']})
+                .toList());
+          }
+        },
         // Only give up on the change if the server refused its content (the
         // employee or an item was deleted there); the next download then
         // brings back the server's version. Any other error keeps it queued.
-        final code = e.code ?? '';
-        if (!code.startsWith('22') && !code.startsWith('23')) rethrow;
-        debugPrint('Usual items for $employeeId refused: ${e.message}');
-      }
-      await db.delete('employee_items_dirty',
-          where: 'employee_id = ?', whereArgs: [employeeId]);
+        keepOnError: (e) {
+          if (e is! PostgrestException) return true;
+          final code = e.code ?? '';
+          if (!code.startsWith('22') && !code.startsWith('23')) return true;
+          debugPrint('Usual items for $employeeId refused: ${e.message}');
+          return false;
+        },
+      );
     }
   }
 
@@ -155,20 +200,25 @@ class SyncService {
       final parts = month.split('-');
       final first = DateTime(int.parse(parts[0]), int.parse(parts[1]), 1);
       final last = DateTime(first.year, first.month + 1, 0);
-      final local = await db.query('work_days',
-          where: 'day LIKE ?', whereArgs: ['$month-%']);
-
-      await _client
-          .from('work_days')
-          .delete()
-          .gte('day', LocalDb.isoDay(first))
-          .lte('day', LocalDb.isoDay(last));
-      if (local.isNotEmpty) {
-        await _client
-            .from('work_days')
-            .insert(local.map((r) => {'day': r['day']}).toList());
-      }
-      await db.delete('work_days_dirty', where: 'month = ?', whereArgs: [month]);
+      await _upload(
+        dirtyTable: 'work_days_dirty',
+        keyColumn: 'month',
+        key: month,
+        readLocal: (d) =>
+            d.query('work_days', where: 'day LIKE ?', whereArgs: ['$month-%']),
+        send: (local) async {
+          await _client
+              .from('work_days')
+              .delete()
+              .gte('day', LocalDb.isoDay(first))
+              .lte('day', LocalDb.isoDay(last));
+          if (local.isNotEmpty) {
+            await _client
+                .from('work_days')
+                .insert(local.map((r) => {'day': r['day']}).toList());
+          }
+        },
+      );
     }
   }
 
