@@ -640,6 +640,11 @@
   // YYYY-MM-DD in local time (toISOString would shift to UTC).
   function isoLocal(d){ return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
   const isActive = row => row.active !== false;
+  // "3 înregistrări", "20 de înregistrări" (same rule as the app's roCount).
+  function roMany(n, many) {
+    const lastTwo = n % 100;
+    return n >= 20 && (lastTwo === 0 || lastTwo >= 20) ? `${n} de ${many}` : `${n} ${many}`;
+  }
   const hasSalary = row => row?.base_salary !== null && row?.base_salary !== undefined;
 
   function setRows(tbodyId, colspan, cls, text) {
@@ -844,10 +849,28 @@
 
   async function deleteEmployee(emp) {
     if (!emp) return;
-    if (!confirm(`Ștergi angajatul „${emp.name}”? Acțiunea nu poate fi anulată.`)) return;
+
+    // Deleting someone also deletes all their entries (supabase/06), so say
+    // how many before asking.
+    const { count, error: countError } = await db.from('submissions')
+      .select('id', { count: 'exact', head: true }).eq('employee_id', emp.id);
+    if (countError) {
+      alert('Angajatul nu a putut fi șters: ' + explain(countError));
+      return;
+    }
+    const question = count
+      ? `Ștergi angajatul „${emp.name}”?\n\n` +
+        `Are ${count === 1 ? 'o înregistrare' : roMany(count, 'înregistrări')}. ` +
+        `${count === 1 ? 'Va fi ștearsă și ea' : 'Vor fi șterse și ele'}, iar plata pentru acele zile dispare din toate rapoartele.\n\n` +
+        `Dacă vrei doar să nu mai apară în aplicație, apasă „Anulează” și pune-l pe Inactiv: istoricul rămâne.\n\n` +
+        `Acțiunea nu poate fi anulată.`
+      : `Ștergi angajatul „${emp.name}”? Acțiunea nu poate fi anulată.`;
+    if (!confirm(question)) return;
+
     const { data, error } = await db.from('employees').delete().eq('id', emp.id).select('id');
     if (error?.code === '23503') {
-      alert(`„${emp.name}” are înregistrări, deci nu poate fi șters.\n\nSetează-l pe Inactiv: nu mai apare în aplicație, iar istoricul de salarizare rămâne.`);
+      // The database still has the old rule: supabase/06 has not been run.
+      alert(`„${emp.name}” are înregistrări, iar baza de date nu permite încă ștergerea lor împreună cu angajatul.\n\nRulează supabase/06_delete_employees.sql în Supabase și încearcă din nou.`);
       return;
     }
     if (error || !data?.length) {
