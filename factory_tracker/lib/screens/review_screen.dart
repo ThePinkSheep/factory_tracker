@@ -4,6 +4,7 @@ import '../models/items.dart';
 import '../norm.dart';
 import '../services/submission_service.dart';
 import '../services/queue_service.dart';
+import '../services/work_day_service.dart';
 
 class ReviewScreen extends StatefulWidget {
   final Employee employee;
@@ -16,6 +17,10 @@ class ReviewScreen extends StatefulWidget {
   /// The day's % for a Călcat employee (no items then).
   final int? manualPercent;
 
+  /// Looks up whether the date is a working day (see
+  /// WorkDayService.isWorkDay); replaceable in tests.
+  final Future<bool?> Function(DateTime date)? workDayLookup;
+
   const ReviewScreen({
     super.key,
     required this.employee,
@@ -25,6 +30,7 @@ class ReviewScreen extends StatefulWidget {
     required this.excusedHours,
     this.medicalLeave = false,
     this.manualPercent,
+    this.workDayLookup,
   });
 
   @override
@@ -33,6 +39,22 @@ class ReviewScreen extends StatefulWidget {
 
 class _ReviewScreenState extends State<ReviewScreen> {
   bool _submitting = false;
+
+  /// False once the phone's calendar says the date is not a working day.
+  /// Until then, and when no working days are set for that month, the day
+  /// is shown as a working day.
+  bool _workingDay = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final lookup = widget.workDayLookup ?? WorkDayService().isWorkDay;
+    lookup(widget.date).then((isWorkDay) {
+      if (mounted && isWorkDay == false) setState(() => _workingDay = false);
+    }).catchError((Object e) {
+      debugPrint('Working-day lookup failed: $e');
+    });
+  }
 
   String _formatDate(DateTime date) {
     return '${date.day.toString().padLeft(2, '0')}/'
@@ -94,8 +116,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
       excusedHours: widget.excusedHours,
       manualPercent: widget.manualPercent,
       medicalLeave: widget.medicalLeave,
+      workingDay: _workingDay,
     );
     final isManual = widget.manualPercent != null;
+    final normTitle = _workingDay ? 'Normă realizată' : 'Zi nelucrătoare – bonus';
 
     return Scaffold(
       appBar: AppBar(
@@ -168,9 +192,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
                         ? Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text(
-                                'Normă realizată',
-                                style: TextStyle(fontSize: 18),
+                              Text(
+                                normTitle,
+                                style: const TextStyle(fontSize: 18),
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -248,7 +272,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Normă realizată: ${norm.label}',
+                    '$normTitle: ${norm.label}',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,

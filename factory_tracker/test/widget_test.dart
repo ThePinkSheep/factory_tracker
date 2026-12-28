@@ -135,7 +135,8 @@ void main() {
         date: DateTime(2026, 11, 14),
         quantities: const {'a': 100},
         items: [item],
-        excusedHours: 3)));
+        excusedHours: 3,
+        workDayLookup: (_) async => true)));
     expect(find.textContaining('Ore învoite: 3h'), findsOneWidget);
     expect(find.text('125.00 RON'), findsNWidgets(2)); // the line and the total
   });
@@ -239,9 +240,55 @@ void main() {
         date: DateTime(2026, 12, 1),
         quantities: const {'i1': 25, 'i2': 28, 'nx': 3},
         items: [item1, item2, noNorm],
-        excusedHours: 0)));
+        excusedHours: 0,
+        workDayLookup: (_) async => true)));
     expect(find.text('Normă realizată: 95%'), findsOneWidget);
     expect(find.textContaining('Fără normă (contează 0)'), findsOneWidget);
+  });
+
+  test('day norm on a day not marked as working is a bonus, never scaled', () {
+    double? bonus(Map<String, int> q, {int excused = 0, int? manual, bool cm = false}) =>
+        DayNorm.of(
+          quantities: q,
+          items: [item1, item2],
+          excusedHours: excused,
+          manualPercent: manual,
+          medicalLeave: cm,
+          workingDay: false,
+        ).percent;
+    expect(bonus({'i1': 50}, excused: 4), closeTo(0.5, 1e-9));
+    expect(bonus({}, excused: 8), 0);
+    expect(bonus({}, manual: 120), closeTo(1.2, 1e-9));
+    expect(bonus({}, cm: true), isNull);
+  });
+
+  Future<void> pumpReview(WidgetTester tester, bool? isWorkDay) =>
+      tester.pumpWidget(romanianApp(ReviewScreen(
+          key: ValueKey(isWorkDay), // a fresh screen for each answer
+          employee: Employee(id: 'e', name: 'Ana', company: 'Marecom'),
+          date: DateTime(2026, 6, 6),
+          quantities: const {'i1': 50},
+          items: [item1],
+          excusedHours: 4,
+          workDayLookup: (_) async => isWorkDay)));
+
+  testWidgets('review shows a bonus on a day not marked as working',
+      (tester) async {
+    await pumpReview(tester, false);
+    await tester.pump();
+    expect(find.text('Zi nelucrătoare – bonus: 50%'), findsOneWidget);
+    expect(find.textContaining('Normă realizată'), findsNothing);
+  });
+
+  testWidgets('review shows a working day when the calendar says so, or is empty',
+      (tester) async {
+    await pumpReview(tester, true);
+    await tester.pump();
+    expect(find.text('Normă realizată: 100%'), findsOneWidget); // 50 in 4 of 8 h
+
+    await pumpReview(tester, null);
+    await tester.pump();
+    expect(find.text('Normă realizată: 100%'), findsOneWidget);
   });
 
   test('work dates are stored as YYYY-MM-DD in local time', () {

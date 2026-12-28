@@ -15,6 +15,14 @@ class WorkDayService {
     return rows.map((r) => r['day'] as String).toSet();
   }
 
+  /// Whether [date] is marked as a working day, or null if no working days
+  /// are set for its month at all (the calendar was not filled in yet).
+  Future<bool?> isWorkDay(DateTime date) async {
+    final days = await daysIn(date);
+    if (days.isEmpty) return null;
+    return days.contains(LocalDb.isoDay(date));
+  }
+
   /// Replaces the work days of [month] and marks the month for upload.
   Future<void> saveMonth(DateTime month, Set<String> days) async {
     final key = monthKey(month);

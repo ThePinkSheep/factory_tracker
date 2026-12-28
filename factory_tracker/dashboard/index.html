@@ -1193,6 +1193,7 @@
                        'August','Septembrie','Octombrie','Noiembrie','Decembrie'];
   let normResult = null;   // { year, month, rows, warnings, monthWorkDays }
   const normOpen = new Set();   // employees whose days are shown
+  let normRun = 0;              // only the latest "Calculează" may show its result
 
   function setupNormPicker() {
     const now = new Date();
@@ -1224,6 +1225,7 @@
     const year  = Number(document.getElementById('norm-year').value);
     const from  = `${year}-${pad2(month)}-01`;
     const to    = isoLocal(new Date(year, month, 0));
+    const run   = ++normRun;
 
     setRows('norm-body', 8, 'loading', 'Se încarcă...');
     document.getElementById('norm-foot').innerHTML = '';
@@ -1241,6 +1243,7 @@
           'id, employee_id, work_date, excused_hours, medical_leave, manual_percent, submission_lines ( item_id, quantity )',
           q => q.gte('work_date', from).lte('work_date', to), ['id']),
       ]);
+      if (run !== normRun) return;   // a newer request has started
       normResult = {
         year, month,
         ...NormPay.compute({
@@ -1250,6 +1253,7 @@
         }),
       };
     } catch (error) {
+      if (run !== normRun) return;
       console.error(error);
       setRows('norm-body', 8, 'empty', 'Datele nu au putut fi încărcate: ' + explain(error));
       return;

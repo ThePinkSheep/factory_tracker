@@ -16,12 +16,15 @@ class DayNorm {
   ///   manual % (Călcat) → that %, final
   ///   8 excused hours   → 100%
   ///   otherwise         → Σ pieces ÷ norm, ÷ (1 − excused hours ÷ 8)
+  /// On a day not marked as a working day ([workingDay] false) the result is
+  /// a bonus: the same, except that excused hours never scale it up.
   factory DayNorm.of({
     required Map<String, int> quantities,
     required List<Item> items,
     required int excusedHours,
     int? manualPercent,
     bool medicalLeave = false,
+    bool workingDay = true,
   }) {
     if (medicalLeave) return const DayNorm(null);
     if (manualPercent != null) return DayNorm(manualPercent / 100);
@@ -37,6 +40,8 @@ class DayNorm {
         points += qty / item.averagePerDay;
       }
     });
+
+    if (!workingDay) return DayNorm(points, missing);
 
     final hours = excusedHours.clamp(0, 8);
     if (hours >= 8) return DayNorm(1, missing);
