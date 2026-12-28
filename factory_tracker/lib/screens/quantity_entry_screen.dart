@@ -236,7 +236,10 @@ class ItemRow extends StatelessWidget {
                 Text(item.name,
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w500)),
-                Text('Medie/zi: ${item.averagePerDay.toStringAsFixed(0)}',
+                Text(
+                    item.averagePerDay > 0
+                        ? 'Normă/zi: ${item.averagePerDay == item.averagePerDay.roundToDouble() ? item.averagePerDay.round() : item.averagePerDay.toString().replaceAll('.', ',')}'
+                        : 'Fără normă',
                     style: TextStyle(
                         fontSize: 13, color: Colors.grey[600])),
               ],
