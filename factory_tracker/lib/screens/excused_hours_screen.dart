@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/employee.dart';
+import 'manual_percent_screen.dart';
 import 'quantity_entry_screen.dart';
 import 'review_screen.dart';
 
@@ -182,7 +183,8 @@ class _ExcusedHoursScreenState extends State<ExcusedHoursScreen> {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        // CM skips the items and goes straight to review.
+                        // CM skips the items and goes straight to review; a
+                        // Călcat employee gets a % instead of items.
                         builder: (_) => _medicalLeave
                             ? ReviewScreen(
                                 employee: widget.employee,
@@ -192,11 +194,17 @@ class _ExcusedHoursScreenState extends State<ExcusedHoursScreen> {
                                 excusedHours: 0,
                                 medicalLeave: true,
                               )
-                            : QuantityEntryScreen(
-                                employee: widget.employee,
-                                date: widget.date,
-                                excusedHours: _selectedHours,
-                              ),
+                            : widget.employee.calcat
+                                ? ManualPercentScreen(
+                                    employee: widget.employee,
+                                    date: widget.date,
+                                    excusedHours: _selectedHours,
+                                  )
+                                : QuantityEntryScreen(
+                                    employee: widget.employee,
+                                    date: widget.date,
+                                    excusedHours: _selectedHours,
+                                  ),
                       ),
                     );
                   },

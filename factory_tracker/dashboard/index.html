@@ -8,6 +8,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"
           integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O"
           crossorigin="anonymous"></script>
+  <script src="norm_pay.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -290,6 +291,22 @@
       margin-top: 4px;
     }
 
+    .warning-box {
+      background: #fef7e0;
+      border: 1px solid #f9d77e;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      color: #6b4e00;
+    }
+    .warning-box div + div { margin-top: 6px; }
+
+    .clickable { cursor: pointer; }
+    .detail-row > td { background: #fafbff; padding: 8px 14px 16px 32px; }
+    .detail-row table { font-size: 13px; }
+    .detail-row th { background: #eef1f7; }
+
     .error-msg {
       color: #ea4335;
       font-size: 13px;
@@ -347,13 +364,15 @@
             <tr>
               <th>Nume</th>
               <th>Firmă</th>
+              <th class="num">Salariu de bază (RON)</th>
+              <th>Călcat</th>
               <th>Adăugat</th>
               <th>Stare</th>
               <th>Acțiuni</th>
             </tr>
           </thead>
           <tbody id="employees-body">
-            <tr><td colspan="5" class="loading">Se încarcă...</td></tr>
+            <tr><td colspan="7" class="loading">Se încarcă...</td></tr>
           </tbody>
         </table>
       </div>
@@ -371,7 +390,7 @@
             <tr>
               <th>Nume</th>
               <th>Tarif (RON)</th>
-              <th>Medie / zi</th>
+              <th>Normă / zi</th>
               <th>Stare</th>
               <th>Acțiuni</th>
             </tr>
@@ -471,6 +490,52 @@
           </tbody>
         </table>
       </div>
+
+      <!-- Pay by norm: a trial, calculated from today's norms and salaries. -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Salarizare pe normă (probă)</span>
+          <button class="btn btn-outline csv-btn" onclick="exportNormCSV()">Exportă CSV</button>
+        </div>
+        <p class="hint" style="margin:-8px 0 16px">
+          Calculată cu normele și salariile de acum: dacă le schimbi, se recalculează toate lunile.
+          Apasă pe un angajat ca să vezi zilele.
+        </p>
+
+        <div class="filters">
+          <div class="form-group">
+            <label>Luna</label>
+            <select id="norm-month"></select>
+          </div>
+          <div class="form-group">
+            <label>Anul</label>
+            <select id="norm-year"></select>
+          </div>
+          <button class="btn btn-primary" onclick="loadNormPay()">Calculează</button>
+        </div>
+
+        <div id="norm-warnings"></div>
+        <div id="norm-summary" class="summary-cards" style="display:none"></div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Angajat</th>
+              <th class="num">Zile lucrătoare</th>
+              <th class="num">Zile CM</th>
+              <th class="num">Zile fără înregistrare</th>
+              <th class="num">Ore învoite</th>
+              <th class="num">Scor</th>
+              <th class="num">Salariu de bază (RON)</th>
+              <th class="num">De plată (RON)</th>
+            </tr>
+          </thead>
+          <tbody id="norm-body">
+            <tr><td colspan="8" class="empty">Alege luna și apasă „Calculează”.</td></tr>
+          </tbody>
+          <tfoot id="norm-foot"></tfoot>
+        </table>
+      </div>
     </div>
 
   </div>
@@ -488,6 +553,11 @@
     <div class="form-group">
       <label>Firmă</label>
       <input type="text" id="employee-company" placeholder="Numele firmei" />
+    </div>
+    <div class="form-group">
+      <label>Salariu de bază (RON pe lună)</label>
+      <input type="number" id="employee-salary" placeholder="gol = nesetat" step="0.01" min="0" />
+      <div class="hint">Cât se plătește pentru 100% într-o lună, la salarizarea pe normă.</div>
     </div>
     <div class="form-group">
       <label>Stare</label>
@@ -519,8 +589,9 @@
       <div class="hint">Un tarif nou se aplică doar înregistrărilor trimise de acum înainte.</div>
     </div>
     <div class="form-group">
-      <label>Medie pe zi</label>
-      <input type="number" id="item-avg" placeholder="0" min="0" />
+      <label>Normă pe zi (bucăți într-o zi de 8 ore)</label>
+      <input type="number" id="item-avg" placeholder="gol = fără normă" step="any" min="0" />
+      <div class="hint">Folosită la salarizarea pe normă. Dacă o schimbi, se recalculează toate lunile.</div>
     </div>
     <div class="form-group">
       <label>Stare</label>
@@ -569,6 +640,7 @@
   // YYYY-MM-DD in local time (toISOString would shift to UTC).
   function isoLocal(d){ return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
   const isActive = row => row.active !== false;
+  const hasSalary = row => row?.base_salary !== null && row?.base_salary !== undefined;
 
   function setRows(tbodyId, colspan, cls, text) {
     document.getElementById(tbodyId).innerHTML =
@@ -670,7 +742,26 @@
       case 'edit-item':         openItemModal(allItems.find(i => i.id === id)); break;
       case 'delete-item':       deleteItem(allItems.find(i => i.id === id)); break;
       case 'delete-submission': deleteSubmission(payrollSubs.find(s => s.id === id)); break;
+      case 'toggle-norm':       toggleNormDetail(id); break;
     }
+  });
+
+  // The Călcat checkbox saves as soon as it is ticked or cleared.
+  document.addEventListener('change', async ev => {
+    const box = ev.target.closest('[data-action="toggle-calcat"]');
+    if (!box) return;
+    const emp = allEmployees.find(e => e.id === box.dataset.id);
+    if (!emp) return;
+    const calcat = box.checked;
+    box.disabled = true;
+    const { data, error } = await db.from('employees').update({ calcat }).eq('id', emp.id).select('id');
+    box.disabled = false;
+    if (error || !data?.length) {
+      box.checked = !calcat;
+      alert('Bifa „Călcat” nu a putut fi salvată: ' + (error ? explain(error) : NOT_CHANGED));
+      return;
+    }
+    emp.calcat = calcat;
   });
 
   // ── EMPLOYEES ─────────────────────────────────────────────────────────────
@@ -678,7 +769,7 @@
     const { data, error } = await db.from('employees').select('*').order('name');
     if (error) {
       console.error(error);
-      setRows('employees-body', 5, 'empty', 'Angajații nu au putut fi încărcați: ' + explain(error));
+      setRows('employees-body', 7, 'empty', 'Angajații nu au putut fi încărcați: ' + explain(error));
       return;
     }
     allEmployees = data;
@@ -687,11 +778,14 @@
   }
 
   function renderEmployees(list) {
-    if (!list.length) { setRows('employees-body', 5, 'empty', 'Niciun angajat găsit.'); return; }
+    if (!list.length) { setRows('employees-body', 7, 'empty', 'Niciun angajat găsit.'); return; }
     document.getElementById('employees-body').innerHTML = list.map(e => `
       <tr>
         <td><strong>${esc(e.name)}</strong></td>
         <td>${esc(e.company || '-')}</td>
+        <td class="num">${hasSalary(e) ? esc(fmt(e.base_salary)) : '-'}</td>
+        <td><input type="checkbox" style="width:auto" data-action="toggle-calcat" data-id="${esc(e.id)}" ${e.calcat ? 'checked' : ''}
+                   title="Munca nu se numără în bucăți: în aplicație se introduce un procent pe zi." /></td>
         <td>${esc(fmtDate(e.created_at))}</td>
         <td><span class="badge ${isActive(e) ? 'badge-active' : 'badge-inactive'}">${isActive(e) ? 'Activ' : 'Inactiv'}</span></td>
         <td>
@@ -715,6 +809,7 @@
     document.getElementById('employee-id').value      = emp?.id || '';
     document.getElementById('employee-name').value    = emp?.name || '';
     document.getElementById('employee-company').value = emp?.company || '';
+    document.getElementById('employee-salary').value  = hasSalary(emp) ? emp.base_salary : '';
     document.getElementById('employee-active').value  = String(!emp || isActive(emp));
     document.getElementById('employee-modal').classList.add('open');
   }
@@ -728,10 +823,13 @@
     const name    = document.getElementById('employee-name').value.trim();
     const company = document.getElementById('employee-company').value.trim();
     const active  = document.getElementById('employee-active').value === 'true';
+    const salaryText = document.getElementById('employee-salary').value.trim();
+    const salary  = salaryText === '' ? null : parseFloat(salaryText);
 
     if (!name) { alert('Numele este obligatoriu.'); return; }
+    if (salary !== null && (isNaN(salary) || salary < 0)) { alert('Salariul trebuie să fie un număr, zero sau mai mare, sau gol.'); return; }
 
-    const row = { name, company, active };
+    const row = { name, company, active, base_salary: salary };
     const { data, error } = id
       ? await db.from('employees').update(row).eq('id', id).select('id')
       : await db.from('employees').insert(row).select('id');
@@ -774,7 +872,7 @@
       <tr>
         <td><strong>${esc(i.name)}</strong></td>
         <td>${esc(fmt(i.rate))}</td>
-        <td>${esc(i.average_per_day ?? '-')}</td>
+        <td>${Number(i.average_per_day) > 0 ? esc(i.average_per_day) : '-'}</td>
         <td><span class="badge ${i.active ? 'badge-active' : 'badge-inactive'}">${i.active ? 'Activ' : 'Inactiv'}</span></td>
         <td>
           <button class="btn btn-outline btn-sm" data-action="edit-item" data-id="${esc(i.id)}">Editează</button>
@@ -802,11 +900,13 @@
     const id     = document.getElementById('item-id').value;
     const name   = document.getElementById('item-name').value.trim();
     const rate   = parseFloat(document.getElementById('item-rate').value);
-    const avg    = parseInt(document.getElementById('item-avg').value) || 0;
+    const avgText = document.getElementById('item-avg').value.trim();
+    const avg    = avgText === '' ? null : parseFloat(avgText);
     const active = document.getElementById('item-active').value === 'true';
 
     if (!name)                  { alert('Numele este obligatoriu.'); return; }
     if (isNaN(rate) || rate < 0){ alert('Tariful trebuie să fie un număr, zero sau mai mare.'); return; }
+    if (avg !== null && (isNaN(avg) || avg < 0)) { alert('Norma trebuie să fie un număr, zero sau mai mare, sau goală.'); return; }
 
     const row = { name, rate, average_per_day: avg, active };
     const { data, error } = id
@@ -852,7 +952,7 @@
     const rows = [];
     for (;;) {
       let query = db.from('submissions').select(`
-        id, work_date, excused_hours, medical_leave, submitted_at, employee_id,
+        id, work_date, excused_hours, medical_leave, manual_percent, submitted_at, employee_id,
         employees ( name, company ),
         submission_lines ( quantity, rate, items ( name ) )
       `);
@@ -953,6 +1053,7 @@
         gross,
         excused,
         medical,
+        manual: sub.manual_percent ?? null,
         submittedAt: sub.submitted_at,
       });
     });
@@ -1064,7 +1165,7 @@
       <tr>
         <td><strong>${esc(r.employee)}</strong></td>
         <td>${esc(fmtDate(r.date))}</td>
-        <td>${r.medical ? '<span class="badge badge-inactive">CM</span>' : 'Lucru'}</td>
+        <td>${r.medical ? '<span class="badge badge-inactive">CM</span>' : r.manual !== null ? `Manual ${r.manual}%` : 'Lucru'}</td>
         <td class="num">${r.medical ? '-' : r.units}</td>
         <td class="num">${r.medical ? '-' : fmtBani(r.gross)}</td>
         <td class="num">${r.excused ? r.excused + 'h' : '-'}</td>
@@ -1084,6 +1185,197 @@
       return;
     }
     loadPayroll();
+  }
+
+  // ── PAY BY NORM (trial) ───────────────────────────────────────────────────
+  // The rules live in norm_pay.js; this part only loads the month and shows it.
+  const MONTH_NAMES = ['Ianuarie','Februarie','Martie','Aprilie','Mai','Iunie','Iulie',
+                       'August','Septembrie','Octombrie','Noiembrie','Decembrie'];
+  let normResult = null;   // { year, month, rows, warnings, monthWorkDays }
+  const normOpen = new Set();   // employees whose days are shown
+
+  function setupNormPicker() {
+    const now = new Date();
+    document.getElementById('norm-month').innerHTML = MONTH_NAMES
+      .map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
+    const years = [];
+    for (let y = now.getFullYear() + 1; y >= now.getFullYear() - 3; y--) years.push(y);
+    document.getElementById('norm-year').innerHTML = years
+      .map(y => `<option value="${y}">${y}</option>`).join('');
+    document.getElementById('norm-month').value = String(now.getMonth() + 1);
+    document.getElementById('norm-year').value  = String(now.getFullYear());
+  }
+
+  async function fetchAllRows(table, columns, apply, orderBy) {
+    const pageSize = 1000;
+    const rows = [];
+    for (;;) {
+      let query = apply(db.from(table).select(columns));
+      for (const col of orderBy) query = query.order(col);
+      const { data, error } = await query.range(rows.length, rows.length + pageSize - 1);
+      if (error) throw error;
+      if (!data.length) return rows;
+      rows.push(...data);
+    }
+  }
+
+  async function loadNormPay() {
+    const month = Number(document.getElementById('norm-month').value);
+    const year  = Number(document.getElementById('norm-year').value);
+    const from  = `${year}-${pad2(month)}-01`;
+    const to    = isoLocal(new Date(year, month, 0));
+
+    setRows('norm-body', 8, 'loading', 'Se încarcă...');
+    document.getElementById('norm-foot').innerHTML = '';
+    document.getElementById('norm-warnings').innerHTML = '';
+    document.getElementById('norm-summary').style.display = 'none';
+    normResult = null;
+    normOpen.clear();
+
+    try {
+      const [employees, items, workDays, submissions] = await Promise.all([
+        fetchAllRows('employees', 'id, name, company, active, base_salary, calcat', q => q, ['id']),
+        fetchAllRows('items', 'id, name, average_per_day', q => q, ['id']),
+        fetchAllRows('work_days', 'day', q => q.gte('day', from).lte('day', to), ['day']),
+        fetchAllRows('submissions',
+          'id, employee_id, work_date, excused_hours, medical_leave, manual_percent, submission_lines ( item_id, quantity )',
+          q => q.gte('work_date', from).lte('work_date', to), ['id']),
+      ]);
+      normResult = {
+        year, month,
+        ...NormPay.compute({
+          year, month, today: isoLocal(new Date()),
+          workDays: workDays.map(w => w.day),
+          employees, items, submissions,
+        }),
+      };
+    } catch (error) {
+      console.error(error);
+      setRows('norm-body', 8, 'empty', 'Datele nu au putut fi încărcate: ' + explain(error));
+      return;
+    }
+    renderNormPay();
+  }
+
+  const fmtPercent = f => f === null || f === undefined ? '-' : (f * 100).toFixed(1) + '%';
+
+  function renderNormPay() {
+    const r = normResult;
+    if (!r) return;
+    const monthLabel = `${MONTH_NAMES[r.month - 1].toLowerCase()} ${r.year}`;
+
+    const warnings = [];
+    if (r.warnings.noWorkDays) {
+      warnings.push(`Nu sunt zile lucrătoare setate pentru ${esc(monthLabel)}. Alege-le în aplicație, la „Zile lucrătoare”; până atunci nu se calculează niciun scor.`);
+    }
+    if (r.warnings.itemsWithoutNorm.length) {
+      warnings.push(`Articole fără normă (bucățile lor contează 0 până setezi norma, la Articole): ${r.warnings.itemsWithoutNorm.map(esc).join(', ')}.`);
+    }
+    if (r.warnings.employeesWithoutSalary.length) {
+      warnings.push(`Angajați fără salariu de bază (nu li se calculează plata; setează-l la Angajați): ${r.warnings.employeesWithoutSalary.map(esc).join(', ')}.`);
+    }
+    document.getElementById('norm-warnings').innerHTML = warnings.length
+      ? `<div class="warning-box">${warnings.map(w => `<div>⚠️ ${w}</div>`).join('')}</div>` : '';
+
+    const totalPay = r.rows.reduce((s, row) => s + (row.pay || 0), 0);
+    const summary = document.getElementById('norm-summary');
+    summary.style.display = 'grid';
+    summary.innerHTML = `
+      <div class="summary-card"><div class="value">${r.monthWorkDays}</div><div class="label">Zile lucrătoare în ${esc(monthLabel)}</div></div>
+      <div class="summary-card"><div class="value">${r.rows.length}</div><div class="label">Angajați</div></div>
+      <div class="summary-card"><div class="value">${fmtBani(totalPay)}</div><div class="label">Total de plată (RON)</div></div>
+    `;
+
+    if (!r.rows.length) {
+      setRows('norm-body', 8, 'empty', 'Niciun angajat.');
+      document.getElementById('norm-foot').innerHTML = '';
+      return;
+    }
+
+    document.getElementById('norm-body').innerHTML = r.rows.map(row => {
+      const noEntry = row.calcat
+        ? (row.noEntryDays ? `${row.noEntryDays} (100%)` : '-')
+        : (row.absentDays || '-');
+      const open = normOpen.has(row.employeeId);
+      return `
+        <tr class="clickable" data-action="toggle-norm" data-id="${esc(row.employeeId)}">
+          <td><strong>${open ? '▾' : '▸'} ${esc(row.employee)}</strong>${row.calcat ? ' <span class="badge badge-active">Călcat</span>' : ''}</td>
+          <td class="num">${row.workDays}</td>
+          <td class="num">${row.cmDays || '-'}</td>
+          <td class="num">${noEntry}</td>
+          <td class="num">${row.excused ? row.excused + 'h' : '-'}</td>
+          <td class="num"><strong>${fmtPercent(row.score)}</strong></td>
+          <td class="num">${row.baseSalary === null ? '-' : esc(fmt(row.baseSalary))}</td>
+          <td class="num"><strong>${row.pay === null ? '-' : fmtBani(row.pay)}</strong></td>
+        </tr>
+        ${open ? normDetailRow(row) : ''}
+      `;
+    }).join('');
+
+    document.getElementById('norm-foot').innerHTML = `
+      <tr class="total-row">
+        <td colspan="7">Total</td>
+        <td class="num">${fmtBani(totalPay)} RON</td>
+      </tr>
+    `;
+  }
+
+  function piecesText(day) {
+    if (!day.pieces.length) return '-';
+    return day.pieces.map(p =>
+      `${esc(p.item)}: ${p.quantity}${p.norm === null ? ' (fără normă)' : ' / ' + esc(p.norm)}`).join('<br>');
+  }
+
+  function normDetailRow(row) {
+    const body = row.days.length ? row.days.map(d => `
+      <tr>
+        <td>${esc(fmtDate(d.date))}</td>
+        <td>${esc(d.type)}</td>
+        <td>${piecesText(d)}</td>
+        <td class="num">${d.excused ? d.excused + 'h' : '-'}</td>
+        <td class="num">${d.percent === null ? '-' : fmtPercent(d.percent)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="5" class="empty">Nicio zi.</td></tr>';
+    return `
+      <tr class="detail-row"><td colspan="8">
+        <table>
+          <thead><tr><th>Data</th><th>Tip</th><th>Bucăți / normă</th><th class="num">Ore învoite</th><th class="num">% zi</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </td></tr>
+    `;
+  }
+
+  function toggleNormDetail(employeeId) {
+    if (normOpen.has(employeeId)) normOpen.delete(employeeId); else normOpen.add(employeeId);
+    renderNormPay();
+  }
+
+  function exportNormCSV() {
+    const r = normResult;
+    if (!r || !r.rows.length) { alert('Nu există date de exportat. Apasă întâi „Calculează”.'); return; }
+    const pct = f => f === null || f === undefined ? '' : csvNumber((f * 100).toFixed(1));
+    const lines = [
+      ['Angajat','Firmă','Călcat','Zile lucrătoare','Zile CM','Zile fără înregistrare','Ore învoite','Scor (%)','Salariu de bază (RON)','De plată (RON)'].map(csvText),
+      ...r.rows.map(row => [
+        csvText(row.employee), csvText(row.company), row.calcat ? 'da' : 'nu', row.workDays, row.cmDays,
+        row.calcat ? row.noEntryDays : row.absentDays, row.excused, pct(row.score),
+        row.baseSalary === null ? '' : csvNumber(row.baseSalary), row.pay === null ? '' : csvMoney(row.pay),
+      ]),
+      [],
+      ['Angajat','Data','Tip','Bucăți / normă','Ore învoite','% zi'].map(csvText),
+    ];
+    for (const row of r.rows) {
+      for (const d of row.days) {
+        lines.push([
+          csvText(row.employee), csvDate(d.date), csvText(d.type),
+          csvText(d.pieces.map(p => `${p.item}: ${p.quantity}${p.norm === null ? ' (fără normă)' : ' / ' + p.norm}`).join(', ')),
+          d.excused, pct(d.percent),
+        ]);
+      }
+    }
+    const text = lines.map(l => l.join(';')).join('\r\n');
+    downloadCSV(`salarizare_norma_${r.year}-${pad2(r.month)}.csv`, text);
   }
 
   // ── CSV ───────────────────────────────────────────────────────────────────
@@ -1115,7 +1407,7 @@
     } else {
       headers = ['Angajat','Firmă','Data lucrată','Tip','Bucăți','Total (RON)','Ore învoite','Introdus la'];
       rows = payrollSubs.map(r => [
-        csvText(r.employee), csvText(r.company), csvDate(r.date), r.medical ? 'CM' : 'Lucru', r.units, csvMoney(r.gross), r.excused, csvText(fmtDateTime(r.submittedAt))
+        csvText(r.employee), csvText(r.company), csvDate(r.date), r.medical ? 'CM' : r.manual !== null ? `Manual ${r.manual}%` : 'Lucru', r.units, csvMoney(r.gross), r.excused, csvText(fmtDateTime(r.submittedAt))
       ]);
       filename = 'inregistrari.csv';
     }
@@ -1127,6 +1419,10 @@
     const { filename, text, rowCount } = buildCSV(payrollView);
     if (!rowCount) { alert('Nu există date de exportat.'); return; }
 
+    downloadCSV(filename, text);
+  }
+
+  function downloadCSV(filename, text) {
     const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
@@ -1147,6 +1443,7 @@
 
   // ── Init ─────────────────────────────────────────────────────────────────
   setDefaultDates();
+  setupNormPicker();
   checkAuth();
 </script>
 </body>

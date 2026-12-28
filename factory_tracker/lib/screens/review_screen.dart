@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/employee.dart';
 import '../models/items.dart';
+import '../norm.dart';
 import '../services/submission_service.dart';
 import '../services/queue_service.dart';
 
@@ -12,6 +13,9 @@ class ReviewScreen extends StatefulWidget {
   final int excusedHours;
   final bool medicalLeave;
 
+  /// The day's % for a Călcat employee (no items then).
+  final int? manualPercent;
+
   const ReviewScreen({
     super.key,
     required this.employee,
@@ -20,6 +24,7 @@ class ReviewScreen extends StatefulWidget {
     required this.items,
     required this.excusedHours,
     this.medicalLeave = false,
+    this.manualPercent,
   });
 
   @override
@@ -49,6 +54,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         excusedHours: widget.excusedHours,
         quantities: widget.quantities,
         medicalLeave: widget.medicalLeave,
+        manualPercent: widget.manualPercent,
       );
     } catch (e) {
       if (!mounted) return;
@@ -82,6 +88,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
       0.0,
       (sum, item) => sum + widget.quantities[item.id]! * item.rate,
     );
+    final norm = DayNorm.of(
+      quantities: widget.quantities,
+      items: widget.items,
+      excusedHours: widget.excusedHours,
+      manualPercent: widget.manualPercent,
+      medicalLeave: widget.medicalLeave,
+    );
+    final isManual = widget.manualPercent != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -150,6 +164,24 @@ class _ReviewScreenState extends State<ReviewScreen> {
                               ),
                             ],
                           )
+                        : isManual
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Normă realizată',
+                                style: TextStyle(fontSize: 18),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                norm.label,
+                                style: const TextStyle(
+                                  fontSize: 48,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          )
                         : Text(
                             'Nicio bucată lucrată în această zi.',
                             style: TextStyle(
@@ -206,7 +238,31 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 style: const TextStyle(fontSize: 15),
               ),
             ),
-          if (!widget.medicalLeave)
+          // The day's share of the norm (pay-by-norm trial).
+          if (!widget.medicalLeave && !isManual)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              color: Colors.blue.shade50,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Normă realizată: ${norm.label}',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (norm.itemsWithoutNorm.isNotEmpty)
+                    Text(
+                      'Fără normă (contează 0): ${norm.itemsWithoutNorm.join(', ')}',
+                      style: TextStyle(fontSize: 14, color: Colors.orange[900]),
+                    ),
+                ],
+              ),
+            ),
+          if (!widget.medicalLeave && !isManual)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               color: Colors.grey.shade100,

@@ -227,7 +227,7 @@ class SyncService {
 
     // Download everything before touching the saved copy, so a dropped
     // connection halfway leaves it intact.
-    final employees = await _fetchAll('employees', 'id, name, company', ['id'],
+    final employees = await _fetchAll('employees', 'id, name, company, calcat', ['id'],
         where: (q) => q.eq('active', true));
     final items = await _fetchAll(
         'items', 'id, name, rate, average_per_day', ['id'],
@@ -291,6 +291,7 @@ class SyncService {
           'id': e['id'],
           'name': e['name'],
           'company': e['company'] ?? '',
+          'calcat': e['calcat'] == true ? 1 : 0,
         });
       }
       for (final i in items) {

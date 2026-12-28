@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:factory_tracker/models/employee.dart';
 import 'package:factory_tracker/models/items.dart';
+import 'package:factory_tracker/norm.dart';
 import 'package:factory_tracker/ro.dart';
 import 'package:factory_tracker/screens/date_selection_screen.dart';
 import 'package:factory_tracker/screens/excused_hours_screen.dart';
+import 'package:factory_tracker/screens/manual_percent_screen.dart';
 import 'package:factory_tracker/screens/review_screen.dart';
 import 'package:factory_tracker/screens/quantity_entry_screen.dart';
 import 'package:factory_tracker/services/local_db.dart';
@@ -136,6 +138,110 @@ void main() {
         excusedHours: 3)));
     expect(find.textContaining('Ore învoite: 3h'), findsOneWidget);
     expect(find.text('125.00 RON'), findsNWidgets(2)); // the line and the total
+  });
+
+  // ── Pay by norm (trial) ──────────────────────────────────────────────────
+  final item1 = Item(id: 'i1', name: 'Item 1', rate: 1, averagePerDay: 100);
+  final item2 = Item(id: 'i2', name: 'Item 2', rate: 1, averagePerDay: 40);
+  final noNorm = Item(id: 'nx', name: 'Fără normă', rate: 1, averagePerDay: 0);
+  double? pct(Map<String, int> q, {int excused = 0, int? manual, bool cm = false}) =>
+      DayNorm.of(
+        quantities: q,
+        items: [item1, item2, noNorm],
+        excusedHours: excused,
+        manualPercent: manual,
+        medicalLeave: cm,
+      ).percent;
+
+  test('day norm: the agreed rules', () {
+    expect(pct({'i1': 110}), closeTo(1.10, 1e-9));
+    expect(pct({'i1': 25, 'i2': 28}), closeTo(0.95, 1e-9));
+    expect(pct({'i1': 75}, excused: 2), closeTo(1.0, 1e-9)); // 6 of 8 hours
+    expect(pct({}, excused: 8), 1.0);
+    expect(pct({}, cm: true), isNull);
+    expect(pct({}, manual: 90), closeTo(0.9, 1e-9));
+    expect(pct({}, manual: 90, excused: 4), closeTo(0.9, 1e-9)); // final
+  });
+
+  test('day norm: an item without a norm counts 0 and is named', () {
+    final n = DayNorm.of(
+        quantities: const {'i1': 50, 'nx': 30},
+        items: [item1, noNorm],
+        excusedHours: 0);
+    expect(n.percent, closeTo(0.5, 1e-9));
+    expect(n.itemsWithoutNorm, ['Fără normă']);
+  });
+
+  test('day norm label', () {
+    expect(const DayNorm(0.95).label, '95%');
+    expect(const DayNorm(1.125).label, '112,5%');
+    expect(const DayNorm(null).label, '-');
+  });
+
+  testWidgets('a Călcat employee gets the % screen instead of items',
+      (tester) async {
+    await tester.pumpWidget(romanianApp(ExcusedHoursScreen(
+        employee: Employee(id: 'e', name: 'Ion', company: 'Marecom', calcat: true),
+        date: DateTime(2026, 12, 1))));
+    await tester.tap(find.text('Continuă'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ManualPercentScreen), findsOneWidget);
+    expect(find.byType(QuantityEntryScreen), findsNothing);
+  });
+
+  testWidgets('the % screen starts at 100 and stays between 0 and 200',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(romanianApp(ManualPercentScreen(
+        employee: Employee(id: 'e', name: 'Ion', company: 'Marecom', calcat: true),
+        date: DateTime(2026, 12, 1),
+        excusedHours: 0)));
+    String shown() =>
+        tester.widget<Text>(find.byKey(const Key('manual-percent'))).data!;
+    expect(shown(), '100%');
+    expect(tester.takeException(), isNull); // fits a small phone
+
+    await tester.tap(find.text('-10'));
+    await tester.tap(find.text('-5'));
+    await tester.pump();
+    expect(shown(), '85%');
+
+    for (var i = 0; i < 20; i++) {
+      await tester.tap(find.text('+10'));
+    }
+    await tester.pump();
+    expect(shown(), '200%');
+    await tester.tap(find.text('+5'));
+    await tester.pump();
+    expect(shown(), '200%');
+
+    for (var i = 0; i < 25; i++) {
+      await tester.tap(find.text('-10'));
+    }
+    await tester.pump();
+    expect(shown(), '0%');
+
+    await tester.tap(find.text('+5'));
+    await tester.pump();
+    await tester.tap(find.text('Continuă'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReviewScreen), findsOneWidget);
+    expect(find.text('5%'), findsOneWidget);
+    expect(find.text('Total'), findsNothing);
+  });
+
+  testWidgets('review shows the day % of the norm', (tester) async {
+    await tester.pumpWidget(romanianApp(ReviewScreen(
+        employee: Employee(id: 'e', name: 'Ana', company: 'Marecom'),
+        date: DateTime(2026, 12, 1),
+        quantities: const {'i1': 25, 'i2': 28, 'nx': 3},
+        items: [item1, item2, noNorm],
+        excusedHours: 0)));
+    expect(find.text('Normă realizată: 95%'), findsOneWidget);
+    expect(find.textContaining('Fără normă (contează 0)'), findsOneWidget);
   });
 
   test('work dates are stored as YYYY-MM-DD in local time', () {

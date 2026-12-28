@@ -8,6 +8,7 @@ import 'submission_service.dart';
 /// Tables:
 ///   queue                  submissions waiting to be uploaded
 ///   employees, items       local copies, refreshed by sync
+///                          (employees.calcat, items.average_per_day = norm)
 ///   employee_items         each employee's usual items (local copy)
 ///   employee_items_dirty   employees whose usual items changed on the
 ///                          phone and still need uploading
@@ -32,7 +33,7 @@ class LocalDb {
     final path = join(await getDatabasesPath(), 'queue.db');
     return openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE queue (
@@ -44,7 +45,8 @@ class LocalDb {
             quantities TEXT NOT NULL,
             created_at TEXT NOT NULL,
             last_error TEXT,
-            medical_leave INTEGER NOT NULL DEFAULT 0
+            medical_leave INTEGER NOT NULL DEFAULT 0,
+            manual_percent INTEGER
           )
         ''');
         await _createCacheTables(db);
@@ -73,6 +75,15 @@ class LocalDb {
               'ALTER TABLE queue ADD COLUMN medical_leave INTEGER NOT NULL DEFAULT 0');
           await _createWorkDays(db);
         }
+        if (oldVersion < 6) {
+          await db.execute('ALTER TABLE queue ADD COLUMN manual_percent INTEGER');
+          // Before version 3 the employees table did not exist; step 3 above
+          // has just created it with this column already.
+          if (oldVersion >= 3) {
+            await db.execute(
+                'ALTER TABLE employees ADD COLUMN calcat INTEGER NOT NULL DEFAULT 0');
+          }
+        }
       },
     );
   }
@@ -82,7 +93,8 @@ class LocalDb {
       CREATE TABLE employees (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
-        company TEXT NOT NULL DEFAULT ''
+        company TEXT NOT NULL DEFAULT '',
+        calcat INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''

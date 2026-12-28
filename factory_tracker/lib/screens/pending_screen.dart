@@ -87,6 +87,8 @@ class _PendingScreenState extends State<PendingScreen> {
     final details = StringBuffer()..write(_formatDay(entry.workDate));
     if (entry.medicalLeave) {
       details.write('  •  concediu medical (CM)');
+    } else if (entry.manualPercent != null) {
+      details.write('  •  normă realizată: ${entry.manualPercent}%');
     } else {
       details.write('  •  ${roCount(entry.quantities.length, 'articol', 'articole')}, '
           '${roCount(entry.totalUnits, 'bucată', 'bucăți')}');
