@@ -724,6 +724,7 @@
   let payrollByEmp = [];   // one row per employee
   let payrollSubs  = [];   // one row per submission
   let payrollView  = 'employee';
+  let payrollLoaded = false;   // "Caută" has been pressed at least once
   let workDayCount = 0;    // work days in the chosen period (from the app's calendar)
 
   // ── Tabs ──────────────────────────────────────────────────────────────────
@@ -877,7 +878,10 @@
       alert('Angajatul nu a putut fi șters: ' + (error ? explain(error) : NOT_CHANGED));
       return;
     }
-    loadEmployees();
+    // Employees first: that also resets the payroll filter if it was set to
+    // this person, so the reports below reload with the filter shown.
+    await loadEmployees();
+    refreshReports();   // their entries are gone from both payroll tables
   }
 
   // ── ITEMS ─────────────────────────────────────────────────────────────────
@@ -966,6 +970,7 @@
     sel.innerHTML = '<option value="">Toți angajații</option>' +
       employees.map(e => `<option value="${esc(e.id)}">${esc(e.name)}${isActive(e) ? '' : ' (inactiv)'}</option>`).join('');
     sel.value = current;
+    if (sel.selectedIndex < 0) sel.value = '';   // that employee was deleted
   }
 
   // Supabase returns at most 1000 rows per request, so ask page by page until
@@ -1004,6 +1009,7 @@
   }
 
   async function loadPayroll() {
+    payrollLoaded = true;
     const employeeId = document.getElementById('payroll-employee').value;
     const from       = document.getElementById('payroll-from').value;
     const to         = document.getElementById('payroll-to').value;
@@ -1207,7 +1213,7 @@
       alert('Înregistrarea nu a putut fi ștearsă: ' + (error ? explain(error) : NOT_CHANGED));
       return;
     }
-    loadPayroll();
+    refreshReports();
   }
 
   // ── PAY BY NORM (trial) ───────────────────────────────────────────────────
@@ -1403,6 +1409,17 @@
     }
     const text = lines.map(l => l.join(';')).join('\r\n');
     downloadCSV(`salarizare_norma_${r.year}-${pad2(r.month)}.csv`, text);
+  }
+
+  // After deleting an employee or an entry: reload whichever payroll tables
+  // are on screen, for the same filters and the same month as shown.
+  function refreshReports() {
+    if (payrollLoaded) loadPayroll();
+    if (normResult) {
+      document.getElementById('norm-month').value = String(normResult.month);
+      document.getElementById('norm-year').value  = String(normResult.year);
+      loadNormPay();
+    }
   }
 
   // ── CSV ───────────────────────────────────────────────────────────────────

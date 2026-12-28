@@ -81,9 +81,10 @@ alter table public.submission_lines drop constraint if exists submission_lines_s
 alter table public.submission_lines add  constraint submission_lines_submission_id_fkey
   foreign key (submission_id) references public.submissions(id) on delete cascade;
 
--- "Usual items" rows go away with their employee or item. An employee or
--- item that has submissions still cannot be deleted (that protects payroll);
--- set it inactive instead.
+-- "Usual items" rows go away with their employee or item. An item that has
+-- submissions still cannot be deleted (that protects payroll); set it
+-- inactive instead. (Employees: since 06_delete_employees.sql, deleting one
+-- also deletes their submissions.)
 alter table public.employee_items drop constraint if exists employee_items_employee_id_fkey;
 alter table public.employee_items add  constraint employee_items_employee_id_fkey
   foreign key (employee_id) references public.employees(id) on delete cascade;
